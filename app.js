@@ -1656,7 +1656,7 @@
     lines.push('<div class="tline"><span>Endereço</span><b>' + esc(order.addr) + '</b></div>');
     $('#trackItems').innerHTML = lines.join('');
 
-    setStatus(order.status || 1);
+    setStatus(order.status || 1, order.readyAt);
     startOrderPoll(num);   /* confere o status na hora ao abrir o acompanhamento */
     refreshPushBtn(num);
 
@@ -1908,13 +1908,15 @@
 
   var STATUS_TEXT = ['', 'Pedido recebido', 'No forno 🎂', 'A caminho 🛵', 'Entregue ✓'];
 
-  function setStatus(step) {
+  function setStatus(step, ready) {
     var items = $$('#timeline li');
     items.forEach(function (li, idx) {
       li.classList.toggle('done', idx + 1 < step);
       li.classList.toggle('active', idx + 1 === step);
     });
-    $('#trackStatus').textContent = STATUS_TEXT[step] || 'Pedido recebido';
+    $('#trackStatus').textContent = (step === 2 && ready)
+      ? 'Pronto — aguardando entregador 🛵'
+      : (STATUS_TEXT[step] || 'Pedido recebido');
     if (step === 4) {
       $('#trackEta').textContent = 'Entregue — bom apetite!';
       $$('.track-pulse span')[0].style.background = 'var(--green)';
@@ -2283,12 +2285,22 @@
       if (current === 'track' && $('#trackNum').textContent === '#' + num) renderTrackPix(o);
     }
     var st = Math.min(4, Math.max(1, Number(raw) || 1));
+    var ready = (info && info.readyAt) || 0;
     var prev = Number(o.status) || 1;
-    if (st <= prev) return;
+    if (st <= prev) {
+      /* mesmo status, mas a cozinha marcou/desmarcou "pronto" */
+      if (st === 2 && (!!o.readyAt !== !!ready)) {
+        o.readyAt = ready;
+        save();
+        if (current === 'track' && $('#trackNum').textContent === '#' + num) setStatus(st, ready);
+      }
+      return;
+    }
     o.status = st;
+    o.readyAt = ready;
     save();
     if (current === 'track' && $('#trackNum').textContent === '#' + num) {
-      setStatus(st);
+      setStatus(st, ready);
       refreshPushBtn(num);   /* entregue: o botão de avisos some */
     }
     announceStatus(num, st);

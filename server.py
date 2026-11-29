@@ -1260,6 +1260,8 @@ def public_order(o):
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
+    if o.get('readyAt'):
+        out['readyAt'] = o['readyAt']   # cozinha terminou; esperando o motoboy
     return out
 
 
