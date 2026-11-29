@@ -190,14 +190,28 @@
     return fresh;
   }
 
+  /* Pix em aberto de pedido online: seção própria, longe da fila de produção */
+  function pixPending(o) {
+    return !!(o.pix && !o.paid && o.channel !== 'pdv' && Number(o.status) < 4);
+  }
+
   function alertNewOrders(fresh) {
     if (!fresh.length) return;
+    var ready = fresh.filter(function (o) { return !pixPending(o); });
+    if (!ready.length) {
+      /* só Pix pendente: avisa de leve — sem sino, vibração nem título piscando */
+      var p = fresh[0];
+      toast('⏳ Pix pendente #' + p.num +
+            (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ')' : '') +
+            ' — aguardando pagamento');
+      return;
+    }
     chirpPanel();
     if (navigator.vibrate) navigator.vibrate([180, 90, 180]);
-    var first = fresh[0];
-    var extra = fresh.length > 1 ? ' (+' + (fresh.length - 1) + ')' : '';
+    var first = ready[0];
+    var extra = ready.length > 1 ? ' (+' + (ready.length - 1) + ')' : '';
     toast('Novo pedido #' + first.num + extra + ' 🧾');
-    flashTitle(fresh.length);
+    flashTitle(ready.length);
     /* sem push inscrito, avisa pela própria página quando ela está em segundo plano */
     if (!panelPushActive && document.hidden &&
         'Notification' in window && Notification.permission === 'granted') {
@@ -558,19 +572,30 @@
   }
 
   function renderOrders() {
-    var pending = state.orders.filter(function (o) { return Number(o.status) < 4; }).length;
+    var pixList = state.orders.filter(pixPending);
+    var queue = state.orders.filter(function (o) { return !pixPending(o); });
+
+    /* badge só conta o que precisa ser feito (Pix pago ou outro pagamento) */
+    var toDo = queue.filter(function (o) { return Number(o.status) < 4; }).length;
     var badge = $('#ordersBadge');
-    badge.hidden = pending === 0;
-    badge.textContent = pending;
+    badge.hidden = toDo === 0;
+    badge.textContent = toDo;
 
     var box = $('#ordersList');
     if (!state.orders.length) {
       box.innerHTML = '<div class="empty-state"><div class="ico">🧾</div><b>Nenhum pedido ainda</b>' +
         '<small>Os pedidos feitos no app aparecem aqui.</small></div>';
+      renderPixPending([]);
+      return;
+    }
+    if (!queue.length) {
+      box.innerHTML = '<div class="empty-state"><div class="ico">🍰</div><b>Nada para fazer agora</b>' +
+        '<small>Os pedidos pagos aparecem aqui assim que o Pix cair.</small></div>';
+      renderPixPending(pixList);
       return;
     }
 
-    box.innerHTML = state.orders.map(function (o) {
+    box.innerHTML = queue.map(function (o) {
       var st = Math.min(4, Math.max(1, Number(o.status) || 1));
       var isPdv = o.channel === 'pdv';
       var when = o.createdAt
@@ -626,7 +651,59 @@
         '</div>' +
         '</article>';
     }).join('');
+    renderPixPending(pixList);
   }
+
+  /* seção "Aguardando Pix": cards esmaecidos, sem botões de produção;
+     o servidor expira sozinho depois de 30 min sem pagamento */
+  function renderPixPending(list) {
+    var wrap = $('#pixPendingWrap');
+    var box = $('#pixPendingList');
+    if (!wrap || !box) return;
+    wrap.hidden = !list.length;
+    if (!list.length) { box.innerHTML = ''; return; }
+    $('#pixPendingTitle').textContent = 'Aguardando Pix (' + list.length + ')';
+    box.innerHTML = list.map(function (o) {
+      var when = o.createdAt
+        ? new Date(o.createdAt * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        : (o.time || '—');
+      var items = (o.items || []).map(function (it) {
+        return '<li><span>' + it.qty + '× ' + esc(it.name) + '</span><b>' + money(it.unit * it.qty) + '</b></li>';
+      }).join('');
+      var tel = String(o.phone || '').replace(/\D/g, '');
+      return '<article class="order pending" data-num="' + esc(o.num) + '">' +
+        '<div class="order-head">' +
+        '<div><b>#' + esc(o.num) + '</b> <span class="when">' + when + '</span></div>' +
+        '<span class="order-total">' + money(o.total) + '</span>' +
+        '</div>' +
+        '<ul class="order-items">' + items + '</ul>' +
+        '<div class="order-meta">' +
+        '<span>📍 ' + esc(o.addr || '—') + '</span>' +
+        (tel ? '<span>📞 ' + esc(tel) + '</span>' : '') +
+        '<span class="pix-tag">Pix pendente</span>' +
+        '<span class="pix-left" data-expire="' + (o.pixExpiresAt || '') + '"></span>' +
+        '</div>' +
+        '<div class="status-btns">' +
+        '<button type="button" class="order-del" data-pixcancel="' + esc(o.num) + '">✕ Cancelar pedido</button>' +
+        '</div>' +
+        '</article>';
+    }).join('');
+    tickExpire();
+  }
+
+  function tickExpire() {
+    var now = Math.floor(Date.now() / 1000);
+    $$('#pixPendingList [data-expire]').forEach(function (el) {
+      var at = parseInt(el.getAttribute('data-expire'), 10) || 0;
+      if (!at) { el.textContent = ''; return; }
+      var left = at - now;
+      if (left <= 0) { el.textContent = '⏳ expirando…'; return; }
+      var m = Math.floor(left / 60);
+      var s = left % 60;
+      el.textContent = '⏳ some em ' + m + ':' + (s < 10 ? '0' + s : s);
+    });
+  }
+  setInterval(tickExpire, 1000);
 
   function deliveryCfg() {
     var d = state.store.delivery || {};
@@ -2171,6 +2248,24 @@
         toast('Pedido #' + num + ' → ' + STATUS[status - 1]);
       })
       .catch(function (err) { toast(err.message); });
+  });
+
+  $('#pixPendingList').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-pixcancel]');
+    if (!btn) return;
+    var num = btn.getAttribute('data-pixcancel');
+    if (!confirm('Cancelar o pedido #' + num + '?\n\nO Pix não foi pago. Se ele cair depois, o pedido volta sozinho.')) return;
+    btn.disabled = true;
+    api('/api/admin/orders/' + encodeURIComponent(num) + '/cancel', { method: 'POST' })
+      .then(function () {
+        state.orders = state.orders.filter(function (o) { return String(o.num) !== String(num); });
+        renderOrders();
+        toast('Pedido #' + num + ' cancelado');
+      })
+      .catch(function (err) {
+        btn.disabled = false;
+        toast(err.message);
+      });
   });
 
   // ---------------------------------------------------------------- loja

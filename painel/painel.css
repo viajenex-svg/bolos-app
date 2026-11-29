@@ -470,6 +470,13 @@ button { cursor: pointer; }
 }
 .order.new { border-color: #f0c9b8; box-shadow: 0 0 0 3px rgba(232,98,44,.12), var(--shadow); }
 
+/* seção "Aguardando Pix": informativa, não pede produção */
+.pix-pending-wrap { margin-top: 22px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.pix-pending-title { font-family: var(--serif); font-size: 16px; margin: 0 0 4px; color: var(--ink-2); }
+.pix-pending-hint { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.order.pending { opacity: .72; background: transparent; box-shadow: none; }
+.order.pending .pix-left { font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+
 .order-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .order-head b { font-family: var(--serif); font-size: 17px; }
 .order-head .when { color: var(--muted); font-size: 12px; }

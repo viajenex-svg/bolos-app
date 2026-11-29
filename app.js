@@ -1528,6 +1528,28 @@
   }
 
   /* desistiu do Pix: cancela no servidor e tira o pedido do histórico local */
+  /* Pix venceu sem pagamento (ou a loja cancelou): o servidor tira o pedido
+     da fila e o poll avisa aqui — limpa a tela e o histórico local */
+  function expiredOrder(num, info) {
+    stopOrderPoll(num);
+    var o = orderByNum(num);
+    if (!o || o.paid) return;
+    for (var i = store.orders.length - 1; i >= 0; i--) {
+      if (store.orders[i].num === num) store.orders.splice(i, 1);
+    }
+    save();
+    renderBadge();
+    if (successNum === String(num) && !$('#successSheet').hidden) {
+      closeSheets();
+      go('home');
+    }
+    var reason = info && info.cancelReason;
+    if (reason === 'customer') return;   /* ele mesmo cancelou: já viu o aviso */
+    toast(reason === 'store'
+      ? 'Pedido #' + num + ' cancelado pela loja'
+      : '⏳ O Pix do pedido #' + num + ' expirou — pedido cancelado');
+  }
+
   function cancelOrder(order) {
     if (!order || !order.token || order.paid) return;
     if (!window.confirm('Cancelar o pedido #' + order.num + '?')) return;
@@ -2301,6 +2323,7 @@
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           if (!alive()) return;
+          if (d && d.order && d.order.cancelled) { expiredOrder(num, d.order); return; }
           if (d && d.order) applyServerStatus(num, d.order.status, d.order);
           next();
         })

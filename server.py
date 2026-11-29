@@ -1267,6 +1267,8 @@ def public_order(o):
 
 MP_API = 'https://api.mercadopago.com'
 
+PIX_EXPIRE_MIN = 30     # Pix online em aberto: some do painel depois disso
+
 # O Access Token é de cada instalação: fica no banco (mp_cfg), nunca no
 # repositório, nunca em /api/admin/all e nunca no backup. Quem vende ou aluga
 # o app troca o token no painel e passa a receber na própria conta do MP.
@@ -1278,6 +1280,11 @@ def admin_order(o):
     pix = o.get('pix')
     if isinstance(pix, dict):
         o['pix'] = {'id': pix.get('id'), 'copy': pix.get('copy')}
+        if not o.get('paid') and o.get('channel') != 'pdv':
+            try:
+                o['pixExpiresAt'] = int(o.get('createdAt') or 0) + PIX_EXPIRE_MIN * 60
+            except (TypeError, ValueError):
+                pass
     return o
 
 
@@ -1358,6 +1365,75 @@ def mp_verify(data, order, force=False):
     print('  Pix pago (consulta): pedido %s' % order.get('num'), flush=True)
     _push_pix_paid(data, order)
     return True
+
+
+def _mp_payment_status(data, order):
+    """'approved' | 'pending' | 'unknown' (sem token/id ou API fora do ar)."""
+    pid = str((order.get('pix') or {}).get('id') or '')
+    token = str(mp_cfg(data).get('token') or '')
+    if not pid or not token:
+        return 'unknown'
+    try:
+        pay = _mp_call('GET', '/v1/payments/%s' % quote(pid), token, timeout=6)
+    except Exception:
+        return 'unknown'
+    return 'approved' if str(pay.get('status')) == 'approved' else 'pending'
+
+
+_pix_sweep_last = 0
+
+
+def pix_sweep(data, force=False):
+    """Expira pedidos online com Pix aberto há mais de PIX_EXPIRE_MIN.
+
+    Confere no Mercado Pago antes de apagar: pagamento aprovado nunca é
+    cancelado e, se a API não responder (unknown), o pedido fica para a
+    próxima rodada. O cancelado vai para cancelled_orders, de onde o webhook
+    o devolve caso o Pix caia atrasado. Roda no máximo a cada 25 s para não
+    pesar nas consultas do painel e do app."""
+    global _pix_sweep_last
+    now = time.time()
+    if not force and now - _pix_sweep_last < 25:
+        return False
+    _pix_sweep_last = now
+    cut = int(now) - PIX_EXPIRE_MIN * 60
+    expired = []
+    for o in list(data.get('orders', [])):
+        if not (o.get('pix') and not o.get('paid') and o.get('channel') != 'pdv'
+                and int(o.get('status') or 1) < 4):
+            continue
+        try:
+            born = int(o.get('createdAt') or 0)
+        except (TypeError, ValueError):
+            born = 0
+        if born and born <= cut:
+            expired.append(o)
+    changed = False
+    for o in expired:
+        st = _mp_payment_status(data, o)
+        if st == 'approved':
+            mp_verify(data, o, force=True)      # marca pago + push "Pix pago"
+            continue
+        if st != 'pending':                     # MP fora do ar: tenta depois
+            continue
+        prods = {p['id']: p for p in data.get('products', [])}
+        for it in o.get('items') or []:
+            p = prods.get(it.get('pid'))
+            if p and p.get('stock') is not None:
+                p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+        stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
+                                      'fee', 'total', 'pay', 'token', 'pix', 'name',
+                                      'phone', 'addr', 'cep', 'time', 'createdAt')}
+        stub['cancelledAt'] = int(now)
+        stub['cancelReason'] = 'pix-expired'
+        data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
+        data['orders'] = [x for x in data['orders'] if x is not o]
+        changed = True
+        print('  Pedido %s expirado: Pix não pago em %d min'
+              % (o.get('num'), PIX_EXPIRE_MIN), flush=True)
+    if changed:
+        save(data)
+    return changed
 
 
 def mp_pix(data, order, base_url):
@@ -1482,7 +1558,8 @@ def _push_payload_admin(order):
     except (TypeError, ValueError):
         total = 'R$ 0,00'
     who = (str(order.get('name') or '').strip() or 'Cliente').split(' ')[0]
-    return {'title': 'Novo pedido #%s 🧾' % num,
+    pix_open = bool(order.get('pix')) and not order.get('paid') and order.get('channel') != 'pdv'
+    return {'title': ('⏳ Pix pendente #%s' if pix_open else 'Novo pedido #%s 🧾') % num,
             'body': '%s · %d item(ns) · %s' % (who, qty, total),
             'tag': 'admin-order-%s' % num,
             'url': '/painel/?aba=pedidos',
@@ -2074,9 +2151,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(429, 'muitas consultas, aguarde um minuto')
             num = unquote(m.group(1))
             token = (query.get('t') or [''])[0]
+            pix_sweep(data)
             o = next((x for x in data.get('orders', [])
                       if str(x.get('num')) == num), None)
-            if not o or not token or token != o.get('token'):
+            if not o:
+                # pedido cancelado (ou Pix expirado): avisa o cliente em vez
+                # de deixar a tela do Pix aberta para sempre
+                c = next((x for x in (data.get('cancelled_orders') or [])
+                          if str(x.get('num')) == num), None)
+                if c and _token_eq(token, c.get('token')):
+                    return self._json({'ok': True, 'order': {
+                        'num': c.get('num'), 'status': 0, 'cancelled': True,
+                        'cancelReason': c.get('cancelReason') or 'customer',
+                        'paid': bool(c.get('paid'))}})
+                return self._err(404, 'pedido não encontrado')
+            if not _token_eq(token, o.get('token')):
                 return self._err(404, 'pedido não encontrado')
             mp_verify(data, o)
             return self._json({'ok': True, 'order': public_order(o)})
@@ -2145,6 +2234,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/admin/all':
             if not self._need_auth():
                 return
+            pix_sweep(data)
             data = dict(data)
             mp = mp_public(data)
             data.pop('mp_cfg', None)        # o token do Mercado Pago nunca sai daqui
@@ -2163,6 +2253,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/admin/orders':
             if not self._need_auth():
                 return
+            pix_sweep(data)
             changed = False
             for o in data.get('orders', []):
                 if int(o.get('status') or 1) < 4 and not o.get('mtoken'):
@@ -2314,6 +2405,12 @@ class Handler(BaseHTTPRequestHandler):
             if not self._need_auth():
                 return
             return self._save_mp(self._body())
+
+        m = re.match(r'^/api/admin/orders/([\w-]+)/cancel$', path)
+        if m:
+            if not self._need_auth():
+                return
+            return self._admin_cancel_pix(unquote(m.group(1)))
 
         if path == '/api/push/subscribe':
             return self._app_push_subscribe()
@@ -2885,6 +2982,35 @@ class Handler(BaseHTTPRequestHandler):
         data['orders'] = [x for x in data['orders'] if x is not o]
         save(data)
         print('  Pedido %s cancelado pelo cliente' % num, flush=True)
+        return self._json({'ok': True})
+
+    def _admin_cancel_pix(self, num):
+        """Painel desistiu do Pix: cancela e tira o pedido da fila.
+
+        Igual ao cancelamento do cliente, mas sem token: confere no MP antes
+        (nunca apaga pedido pago) e devolve estoque."""
+        data = load()
+        o = next((x for x in data.get('orders', [])
+                  if str(x.get('num')) == str(num)), None)
+        if not o:
+            return self._err(404, 'pedido não encontrado')
+        mp_verify(data, o, force=True)   # nunca cancelar um Pix já pago
+        if o.get('paid'):
+            return self._err(409, 'o Pix já foi pago — não dá para cancelar')
+        prods = {p['id']: p for p in data.get('products', [])}
+        for it in o.get('items') or []:
+            p = prods.get(it.get('pid'))
+            if p and p.get('stock') is not None:
+                p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+        stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
+                                      'fee', 'total', 'pay', 'token', 'pix', 'name',
+                                      'phone', 'addr', 'cep', 'time', 'createdAt')}
+        stub['cancelledAt'] = int(time.time())
+        stub['cancelReason'] = 'store'
+        data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
+        data['orders'] = [x for x in data['orders'] if x is not o]
+        save(data)
+        print('  Pedido %s cancelado no painel' % num, flush=True)
         return self._json({'ok': True})
 
     def _create_pdv_sale(self, b):
