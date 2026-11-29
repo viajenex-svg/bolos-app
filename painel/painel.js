@@ -622,9 +622,12 @@
         return '<button type="button" class="' + cls + '" data-status="' + n + '">' + label + '</button>';
       }).join('');
       var disc = Number(o.discount) || 0;
+      var who = String(o.name || '').trim();
       return '<article class="order' + (st === 1 && !isPdv ? ' new' : '') + '" data-num="' + esc(o.num) + '">' +
         '<div class="order-head">' +
-        '<div><b>#' + esc(o.num) + '</b> <span class="when">' + when + '</span>' +
+        '<div><b>#' + esc(o.num) + '</b>' +
+          (who ? ' <span class="who">' + esc(who) + '</span>' : '') +
+          ' <span class="when">' + when + '</span>' +
           (isPdv ? ' <span class="pdv-tag">Balcão</span>' : '') + '</div>' +
         '<span class="order-total">' + money(o.total) + '</span>' +
         '</div>' +
@@ -671,9 +674,12 @@
         return '<li><span>' + it.qty + '× ' + esc(it.name) + '</span><b>' + money(it.unit * it.qty) + '</b></li>';
       }).join('');
       var tel = String(o.phone || '').replace(/\D/g, '');
+      var who = String(o.name || '').trim();
       return '<article class="order pending" data-num="' + esc(o.num) + '">' +
         '<div class="order-head">' +
-        '<div><b>#' + esc(o.num) + '</b> <span class="when">' + when + '</span></div>' +
+        '<div><b>#' + esc(o.num) + '</b>' +
+          (who ? ' <span class="who">' + esc(who) + '</span>' : '') +
+          ' <span class="when">' + when + '</span></div>' +
         '<span class="order-total">' + money(o.total) + '</span>' +
         '</div>' +
         '<ul class="order-items">' + items + '</ul>' +

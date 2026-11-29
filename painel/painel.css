@@ -479,6 +479,7 @@ button { cursor: pointer; }
 
 .order-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .order-head b { font-family: var(--serif); font-size: 17px; }
+.order-head .who { font-weight: 600; color: var(--ink-2); font-size: 14px; }
 .order-head .when { color: var(--muted); font-size: 12px; }
 .order-total { font-weight: 700; color: var(--accent-d); }
 
