@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#17110d">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/cozinha/cozinha.css?v=1">
+  <link rel="stylesheet" href="/cozinha/cozinha.css?v=2">
 </head>
 <body>
 
@@ -58,11 +58,20 @@
       <div class="cards" id="listDoing" aria-live="polite"></div>
       <p class="col-empty" id="emptyDoing" hidden>Nada no forno agora</p>
     </section>
+
+    <section class="col">
+      <div class="col-head">
+        <h2>🛵 Pronto</h2>
+        <i class="pill-n" id="cReady">0</i>
+      </div>
+      <div class="cards" id="listReady" aria-live="polite"></div>
+      <p class="col-empty" id="emptyReady" hidden>Aguardando o motoboy</p>
+    </section>
   </main>
 
   <div class="toast" id="toast" role="status"></div>
 </div>
 
-<script src="/cozinha/cozinha.js?v=1"></script>
+<script src="/cozinha/cozinha.js?v=2"></script>
 </body>
 </html>

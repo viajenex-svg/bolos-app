@@ -628,7 +628,8 @@
         '<div><b>#' + esc(o.num) + '</b>' +
           (who ? ' <span class="who">' + esc(who) + '</span>' : '') +
           ' <span class="when">' + when + '</span>' +
-          (isPdv ? ' <span class="pdv-tag">Balcão</span>' : '') + '</div>' +
+          (isPdv ? ' <span class="pdv-tag">Balcão</span>' : '') +
+          (st === 2 && o.readyAt ? ' <span class="ready-tag">Pronto · aguardando motoboy</span>' : '') + '</div>' +
         '<span class="order-total">' + money(o.total) + '</span>' +
         '</div>' +
         '<ul class="order-items">' + items + '</ul>' +

@@ -241,20 +241,28 @@
   }
 
   function cardHTML(o) {
-    var st = Number(o.status || 1) === 2 ? 'doing' : 'new';
+    var st = Number(o.status || 1);
+    var state = st === 1 ? 'new' : (o.readyAt ? 'ready' : 'doing');
     var wait = ago(o.createdAt);
-    return '<article class="card ' + st + '" data-num="' + esc(o.num) + '">' +
+    var foot;
+    if (state === 'new') {
+      foot = '<button type="button" class="act start" data-act="start"' + (busy[o.num] ? ' disabled' : '') + '>▶ Começar preparo</button>';
+    } else if (state === 'doing') {
+      foot = '<button type="button" class="act back" data-act="back"' + (busy[o.num] ? ' disabled' : '') + '>↩</button>' +
+        '<button type="button" class="act ready" data-act="ready"' + (busy[o.num] ? ' disabled' : '') + '>✓ Pronto</button>';
+    } else {
+      foot = '<button type="button" class="act back" data-act="unready"' + (busy[o.num] ? ' disabled' : '') + '>↩ Voltar ao preparo</button>';
+    }
+    return '<article class="card ' + state + '" data-num="' + esc(o.num) + '">' +
       '<div class="ch"><span class="num">#' + esc(o.num) + '</span>' +
       '<span class="when">' + esc(when(o)) + (wait ? ' · ' + esc(wait) : '') + '</span></div>' +
       '<div class="cust">👤 <b>' + esc(o.name || 'Cliente') + '</b></div>' +
       '<ul class="items">' + (o.items || []).map(itemHTML).join('') + '</ul>' +
       (o.note ? '<p class="order-note"><span>Observação do pedido</span>' + esc(o.note) + '</p>' : '') +
-      '<div class="foot">' +
-      (st === 'new'
-        ? '<button type="button" class="act start" data-act="start"' + (busy[o.num] ? ' disabled' : '') + '>▶ Começar preparo</button>'
-        : '<button type="button" class="act back" data-act="back"' + (busy[o.num] ? ' disabled' : '') + '>↩</button>' +
-          '<button type="button" class="act ready" data-act="ready"' + (busy[o.num] ? ' disabled' : '') + '>✓ Pronto p/ entrega</button>') +
-      '</div>' +
+      (state === 'ready'
+        ? '<p class="waiting">🛵 Aguardando o motoboy — o aviso ao cliente sai quando ele sair para entrega.</p>'
+        : '') +
+      '<div class="foot">' + foot + '</div>' +
       '</article>';
   }
 
@@ -264,21 +272,29 @@
       return st === 1 || st === 2;
     });
     var news = list.filter(function (o) { return Number(o.status || 1) === 1; });
-    var doing = list.filter(function (o) { return Number(o.status || 1) === 2; });
+    var ready = list.filter(function (o) { return Number(o.status || 1) === 2 && o.readyAt; });
+    var doing = list.filter(function (o) { return Number(o.status || 1) === 2 && !o.readyAt; });
 
     $('#cNew').textContent = news.length;
     $('#cDoing').textContent = doing.length;
+    $('#cReady').textContent = ready.length;
     $('#pendingCount').hidden = news.length === 0;
     $('#pendingCount').textContent = news.length;
     document.title = (news.length ? '(' + news.length + ') ' : '') + 'Cozinha — Delícias do Aleff';
 
     $('#listNew').innerHTML = news.map(cardHTML).join('');
     $('#listDoing').innerHTML = doing.map(cardHTML).join('');
+    $('#listReady').innerHTML = ready.map(cardHTML).join('');
     $('#emptyNew').hidden = news.length > 0;
     $('#emptyDoing').hidden = doing.length > 0;
+    $('#emptyReady').hidden = ready.length > 0;
   }
 
   // ---------------------------------------------------------------- ações
+
+  function findOrder(num) {
+    return orders.filter(function (x) { return String(x.num) === String(num); })[0];
+  }
 
   function setStatus(num, status) {
     if (busy[num]) return;
@@ -288,11 +304,35 @@
       method: 'PUT',
       body: { status: status }
     }).then(function () {
-      var o = orders.filter(function (x) { return String(x.num) === String(num); })[0];
-      if (o) o.status = status;
+      var o = findOrder(num);
+      if (o) { o.status = status; delete o.readyAt; }
       if (status === 2) toast('#' + num + ' em preparo');
-      if (status === 3) toast('#' + num + ' pronto — avisou o cliente');
       if (status === 1) toast('#' + num + ' de volta para novos');
+    }).catch(function (e) {
+      toast(e.message);
+    }).then(function () {
+      delete busy[num];
+      render();
+    });
+  }
+
+  /* pronto na cozinha não é "a caminho": não avisa o cliente aqui.
+     O aviso só sai quando o motoboy for despachado (status 3). */
+  function setReady(num, on) {
+    if (busy[num]) return;
+    busy[num] = true;
+    render();
+    api('/api/admin/orders/' + encodeURIComponent(num), {
+      method: 'PUT',
+      body: { ready: on }
+    }).then(function () {
+      var o = findOrder(num);
+      if (o) {
+        if (on) o.readyAt = o.readyAt || Math.floor(Date.now() / 1000);
+        else delete o.readyAt;
+      }
+      toast(on ? '#' + num + ' pronto — aguardando o motoboy'
+               : '#' + num + ' de volta ao preparo');
     }).catch(function (e) {
       toast(e.message);
     }).then(function () {
@@ -311,8 +351,9 @@
     if (act === 'start') {
       setStatus(num, 2);
     } else if (act === 'ready') {
-      if (!window.confirm('Marcar #' + num + ' como pronto?\nO cliente recebe o aviso de "saiu para entrega".')) return;
-      setStatus(num, 3);
+      setReady(num, true);
+    } else if (act === 'unready') {
+      setReady(num, false);
     } else if (act === 'back') {
       setStatus(num, 1);
     }
