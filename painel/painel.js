@@ -2398,6 +2398,8 @@
 
     var box = $('#bcLog');
     var log = state.broadcastLog || [];
+    var clear = $('#bcClear');
+    if (clear) clear.hidden = !log.length;
     if (!log.length) {
       box.innerHTML = '<div class="empty-state"><div class="ico">📣</div><b>Nenhum aviso enviado</b>' +
         '<small>Os avisos que você mandar aparecem aqui.</small></div>';
@@ -2410,13 +2412,41 @@
         d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       return '<article class="bc-log-item">' +
         '<div class="bc-when"><span>' + esc(when) + '</span><span>' +
-          (Number(e.total) || 0) + ' aparelho(s)</span></div>' +
+          (Number(e.total) || 0) + ' aparelho(s)' +
+          ' <button class="btn danger ghost small bc-del" type="button" title="Apagar aviso"' +
+          ' data-id="' + esc(e.id || '') + '" data-at="' + (Number(e.at) || 0) + '"' +
+          ' aria-label="Apagar aviso">🗑</button></span></div>' +
         '<b>' + esc(e.title) + '</b>' +
         '<span>' + esc(e.body) + '</span>' +
         (e.url ? '<span class="bc-link">🔗 ' + esc(e.url) + '</span>' : '') +
         '</article>';
     }).join('');
   }
+
+  function deleteBroadcast(id, at, all) {
+    var msg = all ? 'Apagar todos os avisos do histórico?' : 'Apagar este aviso do histórico?';
+    if (!window.confirm(msg + '\nO envio que já chegou nos clientes não é afetado.')) return;
+    var body = all ? {} : { id: id || '', at: Number(at) || 0 };
+    api('/api/admin/broadcast', { method: 'DELETE', body: body })
+      .then(function () {
+        toast(all ? 'Histórico de avisos limpo' : 'Aviso apagado');
+        return loadAll();
+      })
+      .catch(function (e) { toast(e.message); });
+  }
+
+  var bcLogBox = $('#bcLog');
+  if (bcLogBox) {
+    bcLogBox.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.bc-del');
+      if (!btn) return;
+      deleteBroadcast(btn.getAttribute('data-id'), btn.getAttribute('data-at'), false);
+    });
+  }
+  var bcClearBtn = $('#bcClear');
+  if (bcClearBtn) bcClearBtn.addEventListener('click', function () {
+    deleteBroadcast('', 0, true);
+  });
 
   function syncBcPreview() {
     var t = $('#bcTitle').value.trim();

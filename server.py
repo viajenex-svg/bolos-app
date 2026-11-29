@@ -2521,6 +2521,35 @@ class Handler(BaseHTTPRequestHandler):
             _track_save(track, data)
             return self._json({'ok': True})
 
+        if path == '/api/admin/broadcast':
+            # apaga um aviso enviado ({id} ou, nos antigos, {at}) ou limpa a lista (sem id)
+            b = self._body()
+            bid = str(b.get('id') or '').strip()
+            data = load()
+            log = data.get('broadcast_log') or []
+            at = None
+            if b.get('at') is not None:
+                try:
+                    at = int(b.get('at'))
+                except (TypeError, ValueError):
+                    return self._err(400, 'aviso inválido')
+            if bid or at is not None:
+                if bid:
+                    kept = [e for e in log if str(e.get('id') or '') != bid]
+                    # avisos antigos não têm id: tenta pelo horário
+                    if len(kept) == len(log) and at is not None:
+                        kept = [e for e in log if int(e.get('at') or 0) != at]
+                else:
+                    kept = [e for e in log if int(e.get('at') or 0) != at]
+                if len(kept) == len(log):
+                    return self._err(404, 'aviso não encontrado')
+            else:
+                kept = []
+            data['broadcast_log'] = kept
+            data['broadcast_log'] = kept
+            save(data)
+            return self._json({'ok': True, 'kept': len(kept)})
+
         if path == '/api/admin/push':
             b = self._body()
             ep = str(b.get('endpoint') or '').strip()
@@ -2581,8 +2610,8 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             data = load()
             subs = _all_app_subs(data)
-            entry = {'title': title, 'body': body, 'url': url,
-                     'at': int(time.time()), 'total': len(subs)}
+            entry = {'id': uuid.uuid4().hex[:10], 'title': title, 'body': body,
+                     'url': url, 'at': int(time.time()), 'total': len(subs)}
             log = data.get('broadcast_log') or []
             log.insert(0, entry)
             data['broadcast_log'] = log[:30]

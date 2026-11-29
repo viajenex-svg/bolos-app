@@ -966,7 +966,11 @@ button { cursor: pointer; }
 .bc-actions { display: flex; gap: 9px; flex-wrap: wrap; }
 .bc-note { margin: 0; font-size: 11.5px; color: var(--muted); }
 
+.bc-log-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bc-log-head .sub { margin: 26px 0 10px; }
+.bc-log-head .btn { margin-top: 16px; }
 .bc-log { display: flex; flex-direction: column; gap: 9px; max-width: 620px; }
+.bc-log-item .bc-del { padding: 2px 7px; font-size: 11.5px; border-radius: 7px; vertical-align: middle; }
 .bc-log-item {
   background: var(--panel);
   border: 1px solid var(--line);
