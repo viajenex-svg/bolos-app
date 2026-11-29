@@ -273,7 +273,7 @@
       : '';
     return '<article class="order st' + st + '" data-num="' + esc(o.num) + '">' +
       '<div class="oh"><span class="num">#' + esc(o.num) + '</span>' +
-      '<span class="meta"><b>' + ((st === 2 && o.readyAt) ? 'Pronto · aguardando motoboy' : STATUS[st - 1]) + '</b><small>' + when + ' · ' + ago(o.createdAt) + '</small></span></div>' +
+      '<span class="meta"><b>' + STATUS[st - 1] + '</b><small>' + when + ' · ' + ago(o.createdAt) + '</small></span></div>' +
       '<div class="cust">👤 <b>' + esc(o.name || 'Cliente') + '</b>' +
       (tel ? '<a href="tel:' + esc(tel) + '">📞 ' + esc(fmtPhone(tel)) + '</a>' : '') +
       '</div>' +

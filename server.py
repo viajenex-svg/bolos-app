@@ -1260,8 +1260,6 @@ def public_order(o):
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
-    if o.get('readyAt'):
-        out['readyAt'] = o['readyAt']   # cozinha terminou; esperando o motoboy
     return out
 
 
@@ -2491,15 +2489,6 @@ class Handler(BaseHTTPRequestHandler):
                             return self._err(400, 'status inválido')
                         new = st
                         o['status'] = st
-                        if st != 2:
-                            o.pop('readyAt', None)   # saiu de "em preparo"
-                    # cozinha: pronto, mas ainda esperando o motoboy.
-                    # não avisa o cliente — o aviso só sai na transição para 3.
-                    if 'ready' in b and 'status' not in b and new == 2:
-                        if b['ready']:
-                            o['readyAt'] = int(time.time())
-                        else:
-                            o.pop('readyAt', None)
                     save(data)
                     if new == 4:
                         _track_drop(data, o.get('num'))   # encerra o rastreio
@@ -3282,7 +3271,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True, 'order': public_order(o)})
 
         o['status'] = want
-        o.pop('readyAt', None)            # motoboy saiu: encerra o "pronto"
         save(data)
         _push_notify(data, o, want)       # avisa o cliente (a caminho / entregue)
         now = int(time.time())
