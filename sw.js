@@ -1,7 +1,7 @@
 /* Delícias do Aleff · Bolos — service worker (v27)
    pré-cache do app shell, cache-first com atualização em segundo plano */
 
-var CACHE = 'sc-bolos-20261129f';
+var CACHE = 'sc-bolos-20261129g';
 
 var SHELL = [
   './',
@@ -65,7 +65,6 @@ self.addEventListener('fetch', function (e) {
   if (url.pathname.indexOf('/api/') === 0) return; /* API do painel: sempre da rede */
   if (url.pathname.indexOf('/painel') === 0) return; /* painel admin nunca vem do cache */
   if (url.pathname.indexOf('/pedidos') === 0) return; /* quadro de pedidos sempre da rede */
-  if (url.pathname.indexOf('/cozinha') === 0) return; /* cozinha sempre da rede */
   if (url.pathname.indexOf('/motoboy') === 0) return; /* link do motoboy tem token na URL: nunca cachear */
 
   /* navegação (HTML): rede primeiro, cache só como reserva offline —
@@ -141,9 +140,9 @@ self.addEventListener('notificationclick', function (e) {
       }
       for (i = 0; i < list.length; i++) {
         c = list[i];
-        /* painel, quadro, cozinha e app do motoboy não são o app do cliente */
+        /* painel, quadro e app do motoboy não são o app do cliente */
         if (c.url.indexOf('/painel') !== -1 || c.url.indexOf('/pedidos') !== -1 ||
-            c.url.indexOf('/cozinha') !== -1 || c.url.indexOf('/motoboy') !== -1) continue;
+            c.url.indexOf('/motoboy') !== -1) continue;
         return c.focus().then(function (win) {
           if (win && data.num) win.postMessage({ type: 'push-track', num: String(data.num) });
           return win;
