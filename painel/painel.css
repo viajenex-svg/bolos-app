@@ -1297,3 +1297,69 @@ button { cursor: pointer; }
 }
 .pdv-pix-status.ok { color: var(--green); }
 .pdv-pix-actions { flex-wrap: wrap; }
+
+
+/* ---------------- aba Loja em blocos ---------------- */
+.acc {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.acc + .acc { margin-top: 12px; }
+.acc > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.acc > summary::-webkit-details-marker { display: none; }
+.acc > summary:hover { background: rgba(43,33,24,.025); }
+.acc-ico {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 18px;
+}
+.acc-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acc-txt b { font-family: var(--serif); font-size: 15.5px; font-weight: 600; letter-spacing: -.01em; }
+.acc-txt small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.acc-arrow {
+  flex: none;
+  margin-left: auto;
+  margin-right: 3px;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform .18s ease;
+}
+.acc[open] .acc-arrow { transform: rotate(-135deg); }
+.acc-body { padding: 0 16px 18px; }
+.acc-body > .sub {
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 22px 0 9px;
+}
+.acc-body > .sub:first-child { margin-top: 4px; }
+.acc-body > .store-card {
+  padding: 4px 0 2px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.acc-body .bn-row { box-shadow: none; }

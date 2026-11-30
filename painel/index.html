@@ -238,142 +238,200 @@
 
     <!-- LOJA -->
     <section class="panel" id="tab-loja" hidden>
-      <div class="sec-head"><div><h2>Loja</h2><p>Identidade, entrega e cupons.</p></div></div>
+      <div class="sec-head"><div><h2>Loja</h2><p>Identidade, entrega, vitrine, cardápio e segurança.</p></div></div>
 
-      <div class="store-card">
-        <div class="logo-box">
-          <img id="storeLogo" alt="Logo da loja">
-          <label class="btn ghost small">Trocar logo<input id="logoFile" type="file" accept="image/*" hidden></label>
-          <small>Vira também o ícone do app instalado.</small>
-        </div>
-        <div class="fields">
-          <label class="field"><span>Nome da loja</span><input id="stName" type="text" maxlength="60"></label>
-          <label class="field"><span>Slogan</span><input id="stTagline" type="text" maxlength="90"></label>
-          <div class="two">
-            <label class="field"><span>Taxa fixa / reserva (R$)</span><input id="stFee" type="number" min="0" step="0.1" inputmode="decimal"></label>
-            <label class="field"><span>Pedido mínimo (R$)</span><input id="stMin" type="number" min="0" step="0.5" inputmode="decimal"></label>
+      <details class="acc" open>
+        <summary>
+          <span class="acc-ico">🏪</span>
+          <span class="acc-txt"><b>A loja</b><small>Nome, logo, WhatsApp, horário e endereço</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <div class="store-card">
+            <div class="logo-box">
+              <img id="storeLogo" alt="Logo da loja">
+              <label class="btn ghost small">Trocar logo<input id="logoFile" type="file" accept="image/*" hidden></label>
+              <small>Vira também o ícone do app instalado.</small>
+            </div>
+            <div class="fields">
+              <label class="field"><span>Nome da loja</span><input id="stName" type="text" maxlength="60"></label>
+              <label class="field"><span>Slogan</span><input id="stTagline" type="text" maxlength="90"></label>
+              <label class="field"><span>WhatsApp (com DDI)</span><input id="stWa" type="tel" placeholder="5511999999999"></label>
+              <label class="field"><span>Horário (texto mostrado no app)</span><input id="stHours" type="text" maxlength="60"></label>
+
+              <label class="check"><input id="stHoursAuto" type="checkbox"> <span>Abrir e fechar sozinho pelo horário abaixo</span></label>
+              <div class="hours-grid" id="hoursGrid"></div>
+              <p class="fee-hint" id="hoursPreview"></p>
+
+              <label class="field"><span>Endereço padrão</span><input id="stAddr" type="text" maxlength="120"></label>
+            </div>
           </div>
-          <label class="field"><span>WhatsApp (com DDI)</span><input id="stWa" type="tel" placeholder="5511999999999"></label>
-          <label class="field"><span>Horário (texto mostrado no app)</span><input id="stHours" type="text" maxlength="60"></label>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>
+          <span class="acc-ico">🛵</span>
+          <span class="acc-txt"><b>Entrega, taxas e pedido mínimo</b><small>Taxa fixa, cobrança por distância e teste de CEP</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <h3 class="sub">Taxa fixa e pedido mínimo</h3>
 
-          <label class="check"><input id="stHoursAuto" type="checkbox"> <span>Abrir e fechar sozinho pelo horário abaixo</span></label>
-          <div class="hours-grid" id="hoursGrid"></div>
-          <p class="fee-hint" id="hoursPreview"></p>
-
-          <label class="field"><span>Endereço padrão</span><input id="stAddr" type="text" maxlength="120"></label>
+          <div class="two">
+          <label class="field"><span>Taxa fixa / reserva (R$)</span><input id="stFee" type="number" min="0" step="0.1" inputmode="decimal"></label>
+          <label class="field"><span>Pedido mínimo (R$)</span><input id="stMin" type="number" min="0" step="0.5" inputmode="decimal"></label>
+          </div>
 
           <h3 class="sub" style="margin:10px 0 0">Entrega por distância</h3>
-          <label class="field"><span>CEP da loja (origem)</span><input id="stOriginCep" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000"></label>
-          <label class="field"><span>Como cobrar</span>
-            <select id="stMode">
-              <option value="fixed">Taxa fixa (só o valor acima)</option>
-              <option value="km">Por distância (base + por km)</option>
-            </select>
-          </label>
-          <div class="two">
-            <label class="field"><span>Taxa base (R$)</span><input id="stBase" type="number" min="0" step="0.5" inputmode="decimal"></label>
-            <label class="field"><span>Preço por km (R$)</span><input id="stPerKm" type="number" min="0" step="0.5" inputmode="decimal"></label>
-          </div>
-          <div class="two">
-            <label class="field"><span>Taxa mínima (R$)</span><input id="stMinFee" type="number" min="0" step="0.5" inputmode="decimal"></label>
-            <label class="field"><span>Distância máx. (km · 0 = sem limite)</span><input id="stMaxKm" type="number" min="0" max="100" step="0.5" inputmode="decimal"></label>
-          </div>
-          <label class="field"><span>Fator de estrada (1 a 3)</span><input id="stRoad" type="number" min="1" max="3" step="0.05" inputmode="decimal"></label>
-          <p class="fee-hint" id="feePreview"></p>
+                  <label class="field"><span>CEP da loja (origem)</span><input id="stOriginCep" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000"></label>
+                  <label class="field"><span>Como cobrar</span>
+                    <select id="stMode">
+                      <option value="fixed">Taxa fixa (só o valor acima)</option>
+                      <option value="km">Por distância (base + por km)</option>
+                    </select>
+                  </label>
+                  <div class="two">
+                    <label class="field"><span>Taxa base (R$)</span><input id="stBase" type="number" min="0" step="0.5" inputmode="decimal"></label>
+                    <label class="field"><span>Preço por km (R$)</span><input id="stPerKm" type="number" min="0" step="0.5" inputmode="decimal"></label>
+                  </div>
+                  <div class="two">
+                    <label class="field"><span>Taxa mínima (R$)</span><input id="stMinFee" type="number" min="0" step="0.5" inputmode="decimal"></label>
+                    <label class="field"><span>Distância máx. (km · 0 = sem limite)</span><input id="stMaxKm" type="number" min="0" max="100" step="0.5" inputmode="decimal"></label>
+                  </div>
+                  <label class="field"><span>Fator de estrada (1 a 3)</span><input id="stRoad" type="number" min="1" max="3" step="0.05" inputmode="decimal"></label>
+                  <p class="fee-hint" id="feePreview"></p>
 
-          <label class="field"><span>Testar CEP de entrega</span>
-            <div class="fee-test">
-              <input id="testCep" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000">
-              <button class="btn ghost small" id="testCepBtn" type="button">Testar</button>
+                  <label class="field"><span>Testar CEP de entrega</span>
+                    <div class="fee-test">
+                      <input id="testCep" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000">
+                      <button class="btn ghost small" id="testCepBtn" type="button">Testar</button>
+                    </div>
+                  </label>
+                  <p class="fee-hint" id="testCepResult"></p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>
+          <span class="acc-ico">✨</span>
+          <span class="acc-txt"><b>Home do app</b><small>Banners, pop-up, mais pedidos e sugestões</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <h3 class="sub">Banners da home (slide)</h3>
+          <p class="fee-hint">São os slides no topo do app. Com mais de um, o app troca sozinho e o cliente pode arrastar. Deixe os textos em branco para o slide ficar só com a imagem. Coloque um preço e um nome no cardápio para o banner também virar um produto comprável na categoria escolhida.</p>
+          <div class="banners" id="bannerList"></div>
+          <button class="btn ghost small" id="addBanner" type="button">+ Adicionar banner</button>
+
+          <h3 class="sub">Anúncio em pop-up</h3>
+          <p class="fee-hint">Um cartaz que abre sozinho na tela do cliente. Use para promoção do dia, novidade ou aviso. Sem título e sem imagem ele não aparece, mesmo ativo.</p>
+          <div class="bn-row" id="popupBox">
+            <div class="bn-top">
+              <b>Pop-up</b>
+              <label class="check bn-check"><input type="checkbox" id="ppActive"> <span>Ativo</span></label>
             </div>
-          </label>
-          <p class="fee-hint" id="testCepResult"></p>
+            <div class="bn-img">
+              <span class="bn-noimg" id="ppNoImg">sem imagem</span>
+              <img id="ppImg" alt="" hidden>
+              <label class="btn ghost small">Enviar imagem<input type="file" id="ppFile" accept="image/*" hidden></label>
+            </div>
+            <label class="field"><span>Título</span><input id="ppTitle" type="text" maxlength="40" placeholder="Ex.: Cupom de hoje 🎉"></label>
+            <label class="field"><span>Texto</span><textarea id="ppText" maxlength="120" rows="2" placeholder="Ex.: 10% off em qualquer bolo até 18h. Use o cupom BOLO10."></textarea></label>
+            <div class="two">
+              <label class="field"><span>Texto do botão</span><input id="ppBtn" type="text" maxlength="24" placeholder="Ver oferta"></label>
+              <label class="field"><span>Ao tocar no botão</span><select id="ppGoto"></select></label>
+            </div>
+            <label class="field"><span>Com que frequência aparece</span>
+              <select id="ppFreq">
+                <option value="day">1 vez por dia</option>
+                <option value="session">1 vez por visita</option>
+                <option value="always">Toda vez que abrir</option>
+              </select>
+            </label>
+          </div>
+
+          <h3 class="sub">Mais pedidos da home</h3>
+          <p class="fee-hint">Toque nos produtos que devem aparecer primeiro no bloco “Mais pedidos” (a ordem é a dos toques). O app completa o resto sozinho, do mais vendido para o menos vendido.</p>
+          <div class="pop-chips" id="popularPick"></div>
+          <p class="fee-hint" id="popularAuto"></p>
+
+          <h3 class="sub">Que tal levar também?</h3>
+          <p class="fee-hint">Toque nos produtos que devem aparecer como sugestão na ficha de todo produto (até 6, na ordem dos toques). Se deixar vazio, o app escolhe sozinho — bebidas, sobremesas, porções e combos primeiro.</p>
+          <div class="pop-chips" id="suggestPick"></div>
+          <p class="fee-hint" id="suggestAuto"></p>
         </div>
-      </div>
+      </details>
+      <details class="acc">
+        <summary>
+          <span class="acc-ico">🎂</span>
+          <span class="acc-txt"><b>Cardápio</b><small>Categorias, tamanhos e adicionais</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <h3 class="sub">Categorias do cardápio</h3>
+          <p class="fee-hint">Crie, renomeie ou exclua categorias. A abreviação é o texto dos botões redondos da home (ex.: “Kits festa” com abreviação “Kits”). Não dá para excluir uma categoria que ainda tem produtos.</p>
+          <div class="coupons" id="catList"></div>
+          <button class="btn ghost small" id="addCat" type="button">+ Adicionar categoria</button>
 
-      <h3 class="sub">Banners da home (slide)</h3>
-      <p class="fee-hint">São os slides no topo do app. Com mais de um, o app troca sozinho e o cliente pode arrastar. Deixe os textos em branco para o slide ficar só com a imagem. Coloque um preço e um nome no cardápio para o banner também virar um produto comprável na categoria escolhida.</p>
-      <div class="banners" id="bannerList"></div>
-      <button class="btn ghost small" id="addBanner" type="button">+ Adicionar banner</button>
+          <h3 class="sub">Tamanhos do produto</h3>
+          <p class="fee-hint">Os tamanhos que aparecem na ficha de todo produto. O valor é somado ao preço. Deixe só os que usar.</p>
+          <div class="coupons" id="sizeList"></div>
+          <button class="btn ghost small" id="addSize" type="button">+ Adicionar tamanho</button>
 
-      <h3 class="sub">Anúncio em pop-up</h3>
-      <p class="fee-hint">Um cartaz que abre sozinho na tela do cliente. Use para promoção do dia, novidade ou aviso. Sem título e sem imagem ele não aparece, mesmo ativo.</p>
-      <div class="bn-row" id="popupBox">
-        <div class="bn-top">
-          <b>Pop-up</b>
-          <label class="check bn-check"><input type="checkbox" id="ppActive"> <span>Ativo</span></label>
+          <h3 class="sub">Adicionais do produto</h3>
+          <p class="fee-hint">Os extras que aparecem na ficha de todo produto. Deixe o preço em 0 para oferecer de graça.</p>
+          <div class="coupons" id="extraList"></div>
+          <button class="btn ghost small" id="addExtra" type="button">+ Adicionar adicional</button>
         </div>
-        <div class="bn-img">
-          <span class="bn-noimg" id="ppNoImg">sem imagem</span>
-          <img id="ppImg" alt="" hidden>
-          <label class="btn ghost small">Enviar imagem<input type="file" id="ppFile" accept="image/*" hidden></label>
+      </details>
+      <details class="acc">
+        <summary>
+          <span class="acc-ico">🎟️</span>
+          <span class="acc-txt"><b>Cupons e pagamento</b><small>Cupons de desconto e Pix automático do Mercado Pago</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <h3 class="sub">Cupons de desconto</h3>
+          <div class="coupons" id="couponList"></div>
+          <button class="btn ghost small" id="addCoupon" type="button">+ Adicionar cupom</button>
+
+          <h3 class="sub">Pagamentos · Pix automático</h3>
+          <p class="fee-hint">Receba o Pix direto na sua conta do Mercado Pago. Cole o <b>Access Token</b> da sua aplicação (Mercado Pago → Developers → sua aplicação → Credenciais). O dinheiro cai só na conta deste token: se você vender ou alugar o app, o novo dono troca o token aqui e passa a receber na conta dele.</p>
+          <div class="mp-status" id="mpStatus">Mercado Pago não configurado</div>
+          <label class="field"><span>Access Token do Mercado Pago</span><input id="mpToken" type="password" maxlength="200" autocomplete="off" placeholder="APP_USR-..."></label>
+          <label class="check"><input id="mpOn" type="checkbox"> <span>Cobrar Pix automático no checkout</span></label>
+          <div class="mp-actions">
+            <button class="btn ghost small" id="mpSave" type="button">Salvar token</button>
+            <button class="btn danger ghost small" id="mpClear" type="button">Remover token</button>
+          </div>
+          <p class="fee-hint" id="mpHint" hidden></p>
         </div>
-        <label class="field"><span>Título</span><input id="ppTitle" type="text" maxlength="40" placeholder="Ex.: Cupom de hoje 🎉"></label>
-        <label class="field"><span>Texto</span><textarea id="ppText" maxlength="120" rows="2" placeholder="Ex.: 10% off em qualquer bolo até 18h. Use o cupom BOLO10."></textarea></label>
-        <div class="two">
-          <label class="field"><span>Texto do botão</span><input id="ppBtn" type="text" maxlength="24" placeholder="Ver oferta"></label>
-          <label class="field"><span>Ao tocar no botão</span><select id="ppGoto"></select></label>
+      </details>
+      <details class="acc">
+        <summary>
+          <span class="acc-ico">🔒</span>
+          <span class="acc-txt"><b>Segurança e acesso</b><small>E-mail de recuperação e troca do PIN</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <h3 class="sub">Segurança</h3>
+          <p class="fee-hint">O PIN abre este painel. O e-mail abaixo é usado no “Esqueci o PIN” da tela de login — coloque um e-mail que você acessa.</p>
+          <label class="field"><span>E-mail de recuperação</span><input id="stEmail" type="email" maxlength="120" placeholder="seuemail@gmail.com"></label>
+
+          <h3 class="sub" style="margin-top:6px">Trocar o PIN</h3>
+          <div class="two">
+            <label class="field"><span>PIN atual</span><input id="pinCur" type="password" maxlength="32" autocomplete="current-password"></label>
+            <label class="field"><span>Novo PIN (4 a 32 caracteres)</span><input id="pinNew" type="password" maxlength="32" autocomplete="new-password"></label>
+          </div>
+          <button class="btn ghost small" id="changePin" type="button">Trocar PIN</button>
+          <p class="fee-hint" id="pinHint" hidden></p>
         </div>
-        <label class="field"><span>Com que frequência aparece</span>
-          <select id="ppFreq">
-            <option value="day">1 vez por dia</option>
-            <option value="session">1 vez por visita</option>
-            <option value="always">Toda vez que abrir</option>
-          </select>
-        </label>
-      </div>
-
-      <h3 class="sub">Mais pedidos da home</h3>
-      <p class="fee-hint">Toque nos produtos que devem aparecer primeiro no bloco “Mais pedidos” (a ordem é a dos toques). O app completa o resto sozinho, do mais vendido para o menos vendido.</p>
-      <div class="pop-chips" id="popularPick"></div>
-      <p class="fee-hint" id="popularAuto"></p>
-
-      <h3 class="sub">Categorias do cardápio</h3>
-      <p class="fee-hint">Crie, renomeie ou exclua categorias. A abreviação é o texto dos botões redondos da home (ex.: “Kits festa” com abreviação “Kits”). Não dá para excluir uma categoria que ainda tem produtos.</p>
-      <div class="coupons" id="catList"></div>
-      <button class="btn ghost small" id="addCat" type="button">+ Adicionar categoria</button>
-
-      <h3 class="sub">Tamanhos do produto</h3>
-      <p class="fee-hint">Os tamanhos que aparecem na ficha de todo produto. O valor é somado ao preço. Deixe só os que usar.</p>
-      <div class="coupons" id="sizeList"></div>
-      <button class="btn ghost small" id="addSize" type="button">+ Adicionar tamanho</button>
-
-      <h3 class="sub">Adicionais do produto</h3>
-      <p class="fee-hint">Os extras que aparecem na ficha de todo produto. Deixe o preço em 0 para oferecer de graça.</p>
-      <div class="coupons" id="extraList"></div>
-      <button class="btn ghost small" id="addExtra" type="button">+ Adicionar adicional</button>
-
-      <h3 class="sub">Cupons de desconto</h3>
-      <div class="coupons" id="couponList"></div>
-      <button class="btn ghost small" id="addCoupon" type="button">+ Adicionar cupom</button>
-
-      <h3 class="sub">Segurança</h3>
-      <p class="fee-hint">O PIN abre este painel. O e-mail abaixo é usado no “Esqueci o PIN” da tela de login — coloque um e-mail que você acessa.</p>
-      <label class="field"><span>E-mail de recuperação</span><input id="stEmail" type="email" maxlength="120" placeholder="seuemail@gmail.com"></label>
-
-      <h3 class="sub" style="margin-top:6px">Trocar o PIN</h3>
-      <div class="two">
-        <label class="field"><span>PIN atual</span><input id="pinCur" type="password" maxlength="32" autocomplete="current-password"></label>
-        <label class="field"><span>Novo PIN (4 a 32 caracteres)</span><input id="pinNew" type="password" maxlength="32" autocomplete="new-password"></label>
-      </div>
-      <button class="btn ghost small" id="changePin" type="button">Trocar PIN</button>
-      <p class="fee-hint" id="pinHint" hidden></p>
-
-      <h3 class="sub">Pagamentos · Pix automático</h3>
-      <p class="fee-hint">Receba o Pix direto na sua conta do Mercado Pago. Cole o <b>Access Token</b> da sua aplicação (Mercado Pago → Developers → sua aplicação → Credenciais). O dinheiro cai só na conta deste token: se você vender ou alugar o app, o novo dono troca o token aqui e passa a receber na conta dele.</p>
-      <div class="mp-status" id="mpStatus">Mercado Pago não configurado</div>
-      <label class="field"><span>Access Token do Mercado Pago</span><input id="mpToken" type="password" maxlength="200" autocomplete="off" placeholder="APP_USR-..."></label>
-      <label class="check"><input id="mpOn" type="checkbox"> <span>Cobrar Pix automático no checkout</span></label>
-      <div class="mp-actions">
-        <button class="btn ghost small" id="mpSave" type="button">Salvar token</button>
-        <button class="btn danger ghost small" id="mpClear" type="button">Remover token</button>
-      </div>
-      <p class="fee-hint" id="mpHint" hidden></p>
+      </details>
 
       <div class="save-bar">
         <button class="btn solid" id="saveStore" type="button">Salvar loja</button>
       </div>
     </section>
+
 
   </main>
 </div>

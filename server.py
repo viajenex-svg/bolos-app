@@ -583,6 +583,8 @@ def public_menu(data):
             'img', 'desc', 'stock', 'extras', 'sizes')})
     products.extend(banner_products(st, bans))
     store['popular'] = popular_ids(data, products)
+    have_ids = {p['id'] for p in products}
+    store['suggest'] = [pid for pid in suggest_cfg(st) if pid in have_ids]
     store['pixAuto'] = mp_public(data).get('on') is True
     return {'store': store, 'products': products, 'ts': int(time.time())}
 
@@ -699,6 +701,19 @@ def popular_cfg(st):
         if pid and pid not in out:
             out.append(pid)
     return out[:12]
+
+
+def suggest_cfg(st):
+    """Ids fixados no painel para “Que tal levar também?”, na ordem escolhida."""
+    src = st.get('suggest') if isinstance(st, dict) else None
+    if not isinstance(src, list):
+        return []
+    out = []
+    for pid in src[:12]:
+        pid = str(pid or '').strip()[:40]
+        if pid and pid not in out:
+            out.append(pid)
+    return out[:6]
 
 
 def sales_rank(data):
@@ -2729,6 +2744,8 @@ class Handler(BaseHTTPRequestHandler):
             st['sizes'] = sizes_cfg(st, b['sizes'])
         if isinstance(b.get('popular'), list):
             st['popular'] = popular_cfg({'popular': b['popular']})
+        if isinstance(b.get('suggest'), list):
+            st['suggest'] = suggest_cfg({'suggest': b['suggest']})
         if isinstance(b.get('coupons'), dict):
             clean = {}
             for code, pct in b['coupons'].items():

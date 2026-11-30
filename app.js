@@ -146,6 +146,7 @@
     whatsapp: '5511999999999',
     minOrder: 0,
     popular: [],
+    suggest: [],
     sizes: [
       { id: 'p', label: 'Pequeno · 12 fatias', extra: 0 },
       { id: 'm', label: 'Médio · 20 fatias', extra: 40 },
@@ -685,15 +686,23 @@
     var host = $('#psSuggest');
     var block = $('#psSuggestBlock');
     if (!host || !block) return;
-    var list = PRODUCTS.filter(function (x) {
-      return x.id !== p.id && !soldOut(x);
-    }).map(function (x, i) {
-      var cat = SUG_ORDER.indexOf(x.cat);
-      var pop = STORE.popular.indexOf(x.id);
-      return { p: x, cat: cat < 0 ? SUG_ORDER.length : cat, pop: pop < 0 ? 999 + i : pop };
-    }).sort(function (a, b) {
-      return a.cat - b.cat || a.pop - b.pop;
-    }).slice(0, 6).map(function (x) { return x.p; });
+    /* fixados no painel primeiro; se não houver, escolha automática */
+    var list = (Array.isArray(STORE.suggest) ? STORE.suggest : []).map(function (id) {
+      return PRODUCTS.filter(function (x) { return x.id === id; })[0];
+    }).filter(function (x) {
+      return x && x.id !== p.id && !soldOut(x);
+    }).slice(0, 6);
+    if (!list.length) {
+      list = PRODUCTS.filter(function (x) {
+        return x.id !== p.id && !soldOut(x);
+      }).map(function (x, i) {
+        var cat = SUG_ORDER.indexOf(x.cat);
+        var pop = STORE.popular.indexOf(x.id);
+        return { p: x, cat: cat < 0 ? SUG_ORDER.length : cat, pop: pop < 0 ? 999 + i : pop };
+      }).sort(function (a, b) {
+        return a.cat - b.cat || a.pop - b.pop;
+      }).slice(0, 6).map(function (x) { return x.p; });
+    }
 
     block.hidden = !list.length;
     host.innerHTML = list.map(function (x) {
@@ -2685,6 +2694,7 @@
       if (Array.isArray(s.extras)) EXTRAS = s.extras;
       if (Array.isArray(s.categories) && s.categories.length) setCats(s.categories);
       if (Array.isArray(s.popular)) STORE.popular = s.popular;
+      if (Array.isArray(s.suggest)) STORE.suggest = s.suggest;
       if (Array.isArray(s.sizes)) { SIZES = s.sizes; STORE.sizes = s.sizes; }
       geoFeeCache = {};
       geoFee(false).then(refreshFeeUI);

@@ -800,6 +800,7 @@
     renderBanners(s.banners);
     renderPopup(s.popup);
     renderPopularPick();
+    renderSuggestPick();
     renderSizes();
     renderExtras();
     renderCategoriesSection();
@@ -1380,6 +1381,46 @@
     else sel.push(id);
     state.store.popular = sel;
     renderPopularPick();
+  });
+
+  /* ---------------- que tal levar também ---------------- */
+
+  function suggestSel() {
+    var p = state.store.suggest;
+    return Array.isArray(p) ? p.slice() : [];
+  }
+
+  function renderSuggestPick() {
+    var box = $('#suggestPick');
+    if (!box) return;
+    var sel = suggestSel();
+    var prod = state.products.filter(function (p) { return p.active !== false; });
+    if (!prod.length) {
+      box.innerHTML = '<p class="hint" style="color:var(--muted);font-size:13px;margin:0">Nenhum produto ativo no cardápio.</p>';
+      $('#suggestAuto').textContent = '';
+      return;
+    }
+    box.innerHTML = prod.map(function (p) {
+      var i = sel.indexOf(p.id);
+      return '<button type="button" class="pop-chip' + (i > -1 ? ' is-on' : '') + '" data-sug="' + esc(p.id) + '">' +
+        (i > -1 ? '<b>' + (i + 1) + '</b>' : '') + esc(p.name) + '</button>';
+    }).join('');
+    $('#suggestAuto').innerHTML = sel.length
+      ? 'Estes ' + sel.length + ' produtos substituem a escolha automática.'
+      : 'Vazio — o app escolhe sozinho: bebidas, sobremesas, porções e combos primeiro.';
+  }
+
+  $('#suggestPick').addEventListener('click', function (e) {
+    var chip = e.target.closest('[data-sug]');
+    if (!chip) return;
+    var id = chip.getAttribute('data-sug');
+    var sel = suggestSel();
+    var i = sel.indexOf(id);
+    if (i > -1) sel.splice(i, 1);
+    else if (sel.length >= 6) { toast('Máximo de 6 sugestões'); return; }
+    else sel.push(id);
+    state.store.suggest = sel;
+    renderSuggestPick();
   });
 
   function renderCoupons() {
@@ -2315,6 +2356,7 @@
       banners: readBanners(),
       popup: readPopup(),
       popular: popularSel(),
+      suggest: suggestSel(),
       sizes: readSizes(),
       extras: readExtras(),
       categories: readCats(),
