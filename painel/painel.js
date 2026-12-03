@@ -650,6 +650,7 @@
           (isPdv && !o.paid
             ? '<button type="button" class="order-pix-qr" data-pdvpix="' + esc(o.num) + '">Mostrar QR do Pix</button>'
             : '') +
+          '<button type="button" class="order-rcp" data-rcp="' + esc(o.num) + '">🧾 Recibo</button>' +
           '<button type="button" class="order-del" data-odel aria-label="Apagar pedido">🗑 Apagar</button>' +
         '</div>' +
         '</article>';
@@ -710,6 +711,105 @@
     });
   }
   setInterval(tickExpire, 1000);
+
+  // ---------------------------------------------------------------- recibo
+
+  var rcpOrder = null;
+
+  function receiptInner(o) {
+    var s = state.store || {};
+    var ts = Number(o.createdAt) || Math.floor(Date.now() / 1000);
+    var d = new Date(ts * 1000);
+    var when = pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var items = (o.items || []).map(function (it) {
+      var qty = Number(it.qty) || 1;
+      var unit = Number(it.unit) || 0;
+      var opts = [];
+      if (it.size) opts.push(it.size);
+      if (it.extras && it.extras.length) opts = opts.concat(it.extras);
+      return '<div class="r-item">' +
+        '<div class="r-line"><span>' + qty + 'x ' + esc(it.name) + '</span>' +
+        '<span>' + money(unit * qty) + '</span></div>' +
+        (opts.length ? '<div class="r-op">' + esc(opts.join(' · ')) + '</div>' : '') +
+        '</div>';
+    }).join('');
+    var lines = '<div class="r-line"><span>Subtotal</span><span>' + money(o.subtotal) + '</span></div>';
+    if (Number(o.discount) > 0) {
+      lines += '<div class="r-line"><span>Desconto' + (o.coupon ? ' (' + esc(o.coupon) + ')' : '') +
+        '</span><span>-' + money(o.discount) + '</span></div>';
+    }
+    if (Number(o.fee) > 0) {
+      lines += '<div class="r-line"><span>Entrega</span><span>' + money(o.fee) + '</span></div>';
+    }
+    lines += '<div class="r-line r-total"><span>Total</span><span>' + money(o.total) + '</span></div>';
+    lines += '<div class="r-line"><span>Pagamento</span><span>' + esc(PAY[o.pay] || o.pay || '-') + '</span></div>';
+    if (Number(o.cashReceived) > 0) {
+      lines += '<div class="r-line"><span>Recebido</span><span>' + money(o.cashReceived) + '</span></div>' +
+        '<div class="r-line"><span>Troco</span><span>' + money(o.change) + '</span></div>';
+    }
+    return '<div class="r-head"><b>' + esc(s.name || 'Minha loja') + '</b>' +
+      (s.address ? '<div>' + esc(s.address) + '</div>' : '') +
+      (s.whatsapp ? '<div>WhatsApp: ' + esc(s.whatsapp) + '</div>' : '') +
+      '</div>' +
+      '<div class="r-meta">Pedido #' + esc(o.num) + ' · ' + when + '</div>' +
+      (o.name ? '<div class="r-meta">' + esc(o.name) + '</div>' : '') +
+      '<div class="r-sep"></div>' + items +
+      '<div class="r-sep"></div>' + lines +
+      (o.note ? '<div class="r-sep"></div><div class="r-op">Obs: ' + esc(o.note) + '</div>' : '') +
+      '<div class="r-foot">Obrigado pela preferência!</div>';
+  }
+
+  var RCP_CSS = 'body{margin:0;padding:0;font:12px/1.45 "Courier New",monospace;color:#000;background:#fff}' +
+    '.receipt{width:58mm;margin:0 auto;padding:4mm 3mm}' +
+    '.r-head{text-align:center;margin-bottom:6px}.r-head b{font-size:14px}' +
+    '.r-meta{text-align:center;font-size:11px}' +
+    '.r-sep{border-top:1px dashed #000;margin:6px 0}' +
+    '.r-line{display:flex;justify-content:space-between;gap:8px}' +
+    '.r-line span:last-child{white-space:nowrap}' +
+    '.r-op{font-size:10.5px;padding-left:10px}' +
+    '.r-total{font-size:14px;font-weight:700;border-top:1px solid #000;margin-top:4px;padding-top:4px}' +
+    '.r-foot{text-align:center;margin-top:10px;font-size:11px}' +
+    '@media print{@page{margin:0}}';
+
+  function openReceipt(o) {
+    var box = $('#rcpBody');
+    if (!box || !o) return;
+    rcpOrder = o;
+    box.innerHTML = receiptInner(o);
+    $('#rcpModal').hidden = false;
+  }
+
+  function printReceipt(o) {
+    if (!o) return;
+    var f = document.createElement('iframe');
+    f.setAttribute('aria-hidden', 'true');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    document.body.appendChild(f);
+    var doc = f.contentWindow.document;
+    doc.open();
+    doc.write('<!doctype html><html><head><meta charset="utf-8"><title>Recibo #' + esc(o.num) +
+      '</title><style>' + RCP_CSS + '</style></head><body><div class="receipt">' +
+      receiptInner(o) + '</div></body></html>');
+    doc.close();
+    setTimeout(function () {
+      try {
+        f.contentWindow.focus();
+        f.contentWindow.print();
+      } catch (e) {
+        toast('Não deu para abrir a impressão');
+      }
+      setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 60000);
+    }, 200);
+  }
+
+  $('#rcpPrint').addEventListener('click', function () { printReceipt(rcpOrder); });
+  ['#rcpClose', '#rcpX'].forEach(function (sel) {
+    $(sel).addEventListener('click', function () {
+      $('#rcpModal').hidden = true;
+      rcpOrder = null;
+    });
+  });
 
   function deliveryCfg() {
     var d = state.store.delivery || {};
@@ -1482,6 +1582,23 @@
     return { sub: Math.round(sub * 100) / 100, disc: disc, total: Math.round((sub - disc) * 100) / 100 };
   }
 
+  /* Dinheiro no balcão: mostra quanto voltar de troco enquanto o total muda. */
+  function syncPdvCash() {
+    var box = $('#pdvCashBox');
+    var el = $('#pdvChange');
+    if (!box || !el) return;
+    var isCash = pdv.pay === 'cash';
+    box.hidden = !isCash;
+    if (!isCash) return;
+    var t = pdvTotals();
+    var raw = parseFloat($('#pdvCash').value);
+    var got = isNaN(raw) ? 0 : Math.round(raw * 100) / 100;
+    var diff = Math.round((got - t.total) * 100) / 100;
+    var short = got > 0 && diff < 0;
+    el.parentNode.classList.toggle('neg', short);
+    el.textContent = short ? 'faltam ' + money(-diff) : money(Math.max(0, diff));
+  }
+
   function renderPdv() {
     var grid = $('#pdvGrid');
     if (!grid) return;
@@ -1530,6 +1647,7 @@
     $('#pdvSub').textContent = money(t.sub);
     $('#pdvTotal').textContent = money(t.total);
     $('#pdvFinish').disabled = !pdv.cart.length;
+    syncPdvCash();
   }
 
   function pdvOptUnit() {
@@ -1599,6 +1717,22 @@
 
   function pdvFinish() {
     if (!pdv.cart.length) { toast('Adicione itens à venda'); return; }
+
+    /* Dinheiro: confere o valor entregue antes de mandar (o servidor confere de novo). */
+    var t = pdvTotals();
+    var received = null;
+    if (pdv.pay === 'cash') {
+      var raw = parseFloat($('#pdvCash').value);
+      if (!isNaN(raw)) {
+        received = Math.round(raw * 100) / 100;
+        if (received < t.total) {
+          toast('Faltam ' + money(t.total - received) + ' — o recebido é menor que o total');
+          $('#pdvCash').focus();
+          return;
+        }
+      }
+    }
+
     var btn = $('#pdvFinish');
     btn.disabled = true;
     btn.textContent = 'Registrando…';
@@ -1611,6 +1745,7 @@
         discount: parseFloat($('#pdvDisc').value) || 0,
         discountType: $('#pdvDiscType').value,
         pay: pdv.pay,
+        received: received,
         name: $('#pdvClient').value.trim()
       }
     }).then(function (d) {
@@ -1620,9 +1755,11 @@
         toast('Venda #' + o.num + ' aguardando o Pix');
       } else {
         toast('Venda #' + o.num + ' registrada · ' + money(o.total));
+        openReceipt(o);
       }
       pdv.cart = [];
       $('#pdvDisc').value = '';
+      $('#pdvCash').value = '';
       $('#pdvClient').value = '';
       loadAll();
     }).catch(function (e) {
@@ -1674,7 +1811,10 @@
     toast('Pix recebido · venda #' + num + ' concluída');
     setTimeout(function () {
       closePdvPix();
-      loadAll();
+      loadAll().then(function () {
+        var done = state.orders.filter(function (x) { return String(x.num) === String(num); })[0];
+        if (done) openReceipt(done);
+      });
     }, 1200);
   }
 
@@ -1769,7 +1909,9 @@
     if (!b) return;
     pdv.pay = b.dataset.pay;
     $$('#pdvPay button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    syncPdvCash();
   });
+  $('#pdvCash').addEventListener('input', syncPdvCash);
 
   $('#pdvDisc').addEventListener('input', renderPdvCart);
   $('#pdvDiscType').addEventListener('change', renderPdvCart);
@@ -1777,6 +1919,7 @@
   $('#pdvClear').addEventListener('click', function () {
     pdv.cart = [];
     $('#pdvDisc').value = '';
+    $('#pdvCash').value = '';
     $('#pdvClient').value = '';
     renderPdvCart();
   });
@@ -2285,6 +2428,15 @@
       copyText(copyBtn.dataset.copy)
         .then(function () { toast('Link do motoboy copiado'); })
         .catch(function (err) { toast(err.message); });
+      return;
+    }
+
+    var rcpBtn = e.target.closest('[data-rcp]');
+    if (rcpBtn) {
+      var rnum = rcpBtn.dataset.rcp;
+      var ro = state.orders.filter(function (x) { return String(x.num) === String(rnum); })[0];
+      if (ro) openReceipt(ro);
+      else toast('Recarregue a lista para ver esse pedido');
       return;
     }
 

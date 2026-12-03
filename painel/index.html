@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261129c">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261203a">
 </head>
 <body>
 
@@ -121,6 +121,13 @@
             <button type="button" data-pay="pix">Pix</button>
             <button type="button" data-pay="card">Cartão</button>
             <button type="button" data-pay="cash" class="on">Dinheiro</button>
+          </div>
+          <div class="pdv-cash" id="pdvCashBox">
+            <div class="pdv-row pdv-received">
+              <span>Recebido (R$)</span>
+              <input id="pdvCash" type="number" min="0" step="1" inputmode="decimal" placeholder="0,00" aria-label="Valor recebido do cliente">
+            </div>
+            <div class="pdv-row pdv-troco"><span>Troco</span><b id="pdvChange">R$ 0,00</b></div>
           </div>
           <label class="field pdv-client"><span>Nome do cliente (opcional)</span><input id="pdvClient" type="text" maxlength="60" placeholder="Balcão"></label>
           <button type="button" class="btn solid block" id="pdvFinish">Finalizar venda</button>
@@ -539,9 +546,25 @@
   </div>
 </div>
 
+<!-- ============ MODAL RECIBO ============ -->
+<div class="modal" id="rcpModal" hidden>
+  <div class="modal-card rcp-card" role="dialog" aria-modal="true" aria-labelledby="rcpTitle">
+    <header class="modal-head">
+      <h2 id="rcpTitle">Recibo</h2>
+      <button class="x" id="rcpX" type="button" aria-label="Fechar">✕</button>
+    </header>
+    <div class="rcp-wrap"><div id="rcpBody" class="receipt"></div></div>
+    <footer class="modal-foot">
+      <span class="sp"></span>
+      <button class="btn ghost" id="rcpClose" type="button">Fechar</button>
+      <button class="btn solid" id="rcpPrint" type="button">Imprimir</button>
+    </footer>
+  </div>
+</div>
+
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261129c"></script>
+<script src="/painel/painel.js?v=20261203a"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>

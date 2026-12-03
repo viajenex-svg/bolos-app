@@ -3168,6 +3168,22 @@ class Handler(BaseHTTPRequestHandler):
         total = round(subtotal - disc, 2)
         pay = str(b.get('pay') or 'cash')[:20]
 
+        # Dinheiro: o operador digita quanto o cliente entregou e o painel
+        # mostra o troco. O servidor confere antes de fechar a venda.
+        received = None
+        if pay == 'cash':
+            raw = b.get('received')
+            if raw not in (None, ''):
+                try:
+                    received = round(float(raw), 2)
+                except (TypeError, ValueError):
+                    return self._err(400, 'valor recebido inválido')
+                if received < total:
+                    return self._err(409, 'valor recebido (R$ %.2f) menor que o total' % total)
+                if received > 1000000:
+                    return self._err(400, 'valor recebido fora do limite')
+        change = round(received - total, 2) if received is not None else 0.0
+
         nums = [int(o.get('num', 0)) for o in data['orders'] if str(o.get('num', '')).isdigit()]
         num = (max(nums) + 1) if nums else 1001
 
@@ -3178,6 +3194,8 @@ class Handler(BaseHTTPRequestHandler):
             'discount': round(disc, 2),
             'fee': 0.0,
             'total': total,
+            'cashReceived': received,
+            'change': change,
             'pay': pay,
             'name': str(b.get('name') or 'Balcão')[:60],
             'phone': '',
