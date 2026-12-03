@@ -16,6 +16,8 @@
   var pollTimer = null;
   var stockTimers = {};
   var cashPeriod = 'today';
+  var ordFilter = 'all';       // filtro por etapa na aba Pedidos
+  var ordQuery = '';           // busca por número, nome, telefone ou endereço
 
   /* aviso de pedido novo (som + título + push) */
   var knownOrderNums = null;
@@ -571,6 +573,14 @@
     });
   }
 
+  function orderMatches(o) {
+    if (ordFilter !== 'all' && String(Math.min(4, Math.max(1, Number(o.status) || 1))) !== ordFilter) return false;
+    if (!ordQuery) return true;
+    var hay = (String(o.num || '') + ' ' + String(o.name || '') + ' ' +
+      String(o.phone || '') + ' ' + String(o.addr || '')).toLowerCase();
+    return hay.indexOf(ordQuery) >= 0;
+  }
+
   function renderOrders() {
     var pixList = state.orders.filter(pixPending);
     var queue = state.orders.filter(function (o) { return !pixPending(o); });
@@ -595,7 +605,15 @@
       return;
     }
 
-    box.innerHTML = queue.map(function (o) {
+    var shown = queue.filter(orderMatches);
+    if (!shown.length) {
+      box.innerHTML = '<div class="empty-state"><div class="ico">🔎</div><b>Nenhum pedido com esses filtros</b>' +
+        '<small>Troque a etapa, a busca ou volte para “Todos”.</small></div>';
+      renderPixPending(pixList);
+      return;
+    }
+
+    box.innerHTML = shown.map(function (o) {
       var st = Math.min(4, Math.max(1, Number(o.status) || 1));
       var isPdv = o.channel === 'pdv';
       var when = o.createdAt
@@ -649,6 +667,12 @@
           (isPdv && st === 4 ? '<span class="pdv-done">✓ Venda concluída</span>' : '') +
           (isPdv && !o.paid
             ? '<button type="button" class="order-pix-qr" data-pdvpix="' + esc(o.num) + '">Mostrar QR do Pix</button>'
+            : '') +
+          (!isPdv && !o.paid && st < 4 && o.pay !== 'pix'
+            ? '<button type="button" class="order-paid" data-opaid="' + esc(o.num) + '">💵 Cliente pagou</button>'
+            : '') +
+          ((isPdv || st < 4)
+            ? '<button type="button" class="order-cancel" data-ocancel="' + esc(o.num) + '">✕ Cancelar</button>'
             : '') +
           '<button type="button" class="order-rcp" data-rcp="' + esc(o.num) + '">🧾 Recibo</button>' +
           '<button type="button" class="order-del" data-odel aria-label="Apagar pedido">🗑 Apagar</button>' +
@@ -1523,6 +1547,17 @@
     renderSuggestPick();
   });
 
+  function couponRule(code) {
+    var r = (state.store.couponRules || {})[code] || {};
+    return {
+      active: r.active !== false,
+      until: r.until || '',
+      maxUses: Number(r.maxUses) || 0,
+      uses: Number(r.uses) || 0,
+      minOrder: Number(r.minOrder) || 0
+    };
+  }
+
   function renderCoupons() {
     var cps = state.store.coupons || {};
     var codes = Object.keys(cps);
@@ -1532,11 +1567,24 @@
       return;
     }
     box.innerHTML = codes.map(function (code) {
-      return '<div class="coupon-row" data-code="' + esc(code) + '">' +
+      var r = couponRule(code);
+      var usesTxt = r.maxUses
+        ? r.uses + ' de ' + r.maxUses + ' usos'
+        : (r.uses ? r.uses + ' uso(s) · sem limite' : 'ainda não usado');
+      return '<div class="coupon-row' + (r.active ? '' : ' off') + '" data-code="' + esc(code) + '">' +
+        '<div class="coupon-main">' +
         '<input class="code" type="text" value="' + esc(code) + '" maxlength="20" aria-label="Código">' +
         '<input class="pct" type="number" min="1" max="90" step="1" inputmode="numeric" value="' + Math.round(cps[code] * 100) + '" aria-label="Percentual">' +
         '<span class="unit">%</span>' +
         '<button type="button" class="del" data-del aria-label="Remover">✕</button>' +
+        '</div>' +
+        '<div class="coupon-meta">' +
+        '<label class="cmeta check"><input class="ca" type="checkbox"' + (r.active ? ' checked' : '') + '> <span>Ativo</span></label>' +
+        '<label class="cmeta">Até <input class="until" type="date" value="' + esc(r.until) + '"></label>' +
+        '<label class="cmeta">Mínimo R$ <input class="min" type="number" min="0" step="1" inputmode="decimal" value="' + (r.minOrder || '') + '" placeholder="0"></label>' +
+        '<label class="cmeta">Limite <input class="max" type="number" min="0" step="1" inputmode="numeric" value="' + (r.maxUses || '') + '" placeholder="∞"></label>' +
+        '<span class="cmeta uses">' + usesTxt + '</span>' +
+        '</div>' +
         '</div>';
     }).join('');
   }
@@ -2440,6 +2488,29 @@
       return;
     }
 
+    var paidBtn = e.target.closest('[data-opaid]');
+    if (paidBtn) {
+      var pnum = paidBtn.dataset.opaid;
+      paidBtn.disabled = true;
+      api('/api/admin/orders/' + encodeURIComponent(pnum), { method: 'PUT', body: { paid: true } })
+        .then(function (d) {
+          state.orders = state.orders.map(function (o) {
+            return String(o.num) === String(pnum) ? d.order : o;
+          });
+          renderOrders();
+          renderCash();
+          toast('Pedido #' + pnum + ' marcado como pago');
+        })
+        .catch(function (err) {
+          paidBtn.disabled = false;
+          toast(err.message);
+        });
+      return;
+    }
+
+    var cancelBtn = e.target.closest('[data-ocancel]');
+    if (cancelBtn) { openCancelOrder(cancelBtn.dataset.ocancel); return; }
+
     var delBtn = e.target.closest('[data-odel]');
     if (delBtn) {
       var dcard = delBtn.closest('.order');
@@ -2494,6 +2565,74 @@
       });
   });
 
+  // filtros e busca da aba Pedidos
+  $('#ordChips').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ostatus]');
+    if (!b) return;
+    ordFilter = b.getAttribute('data-ostatus');
+    $$('#ordChips .pchip').forEach(function (c) { c.classList.toggle('is-on', c === b); });
+    renderOrders();
+  });
+
+  var ordSearchTimer = null;
+  $('#ordSearch').addEventListener('input', function (e) {
+    clearTimeout(ordSearchTimer);
+    var v = e.target.value.trim().toLowerCase();
+    ordSearchTimer = setTimeout(function () {
+      ordQuery = v;
+      renderOrders();
+    }, 250);
+  });
+
+  // cancelamento com motivo (devolve estoque no servidor e avisa o cliente)
+  var cancelNum = null;
+
+  function openCancelOrder(num) {
+    cancelNum = String(num);
+    $('#cancelNum').textContent = '#' + num;
+    $('#cancelReason').value = '';
+    $$('#cancelChips [data-reason]').forEach(function (c) { c.classList.remove('is-on'); });
+    $('#cancelModal').hidden = false;
+    setTimeout(function () { $('#cancelReason').focus(); }, 50);
+  }
+
+  function closeCancel() {
+    $('#cancelModal').hidden = true;
+    cancelNum = null;
+  }
+
+  $('#cancelX').addEventListener('click', closeCancel);
+  $('#cancelClose').addEventListener('click', closeCancel);
+
+  $('#cancelChips').addEventListener('click', function (e) {
+    var c = e.target.closest('[data-reason]');
+    if (!c) return;
+    var on = !c.classList.contains('is-on');
+    $$('#cancelChips [data-reason]').forEach(function (x) { x.classList.remove('is-on'); });
+    if (on) {
+      c.classList.add('is-on');
+      $('#cancelReason').value = c.getAttribute('data-reason');
+    }
+  });
+
+  $('#cancelOk').addEventListener('click', function () {
+    if (!cancelNum) return;
+    var num = cancelNum;
+    var btn = $('#cancelOk');
+    btn.disabled = true;
+    api('/api/admin/orders/' + encodeURIComponent(num) + '/cancel', {
+      method: 'POST', body: { reason: $('#cancelReason').value.trim() }
+    }).then(function (d) {
+      state.orders = state.orders.filter(function (o) { return String(o.num) !== num; });
+      closeCancel();
+      renderOrders();
+      renderCash();
+      toast('Pedido #' + num + ' cancelado' + (d && d.refund ? ' — devolva o Pix no Mercado Pago' : ''));
+    }).catch(function (err) {
+      toast(err.message);
+    }).then(function () { btn.disabled = false; });
+  });
+
   // ---------------------------------------------------------------- loja
 
   /* Marca a aba como "com alterações não salvas" (ver setTab). Botões que
@@ -2512,11 +2651,18 @@
   })();
 
   $('#saveStore').addEventListener('click', function () {
-    var coupons = {};
+    var coupons = {}, couponRules = {};
     $$('#couponList .coupon-row').forEach(function (row) {
       var code = $('.code', row).value.trim().toUpperCase();
       var pct = parseFloat($('.pct', row).value);
-      if (code && pct > 0) coupons[code] = Math.min(90, pct) / 100;
+      if (!code || !(pct > 0)) return;
+      coupons[code] = Math.min(90, pct) / 100;
+      couponRules[code] = {
+        active: $('.ca', row).checked,
+        until: $('.until', row).value || '',
+        maxUses: Math.max(0, parseInt($('.max', row).value, 10) || 0),
+        minOrder: Math.max(0, parseFloat($('.min', row).value) || 0)
+      };
     });
 
     var mode = $('#stMode').value === 'km' ? 'km' : 'fixed';
@@ -2555,6 +2701,7 @@
       extras: readExtras(),
       categories: readCats(),
       coupons: coupons,
+      couponRules: couponRules,
       open: state.store.open !== false
     };
 
@@ -2604,6 +2751,7 @@
     var row = e.target.closest('.coupon-row');
     var code = $('.code', row).value.trim().toUpperCase();
     if (state.store.coupons) delete state.store.coupons[code];
+    if (state.store.couponRules) delete state.store.couponRules[code];
     renderCoupons();
   });
 

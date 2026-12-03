@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261203a">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261203b">
 </head>
 <body>
 
@@ -154,6 +154,16 @@
           <button class="btn ghost" id="pushAdminBtn" type="button" hidden>🔔 Avisar de novos pedidos</button>
           <button class="btn ghost" id="refreshOrders" type="button">Atualizar</button>
         </div>
+      </div>
+      <div class="ord-tools">
+        <div class="period ord-chips" id="ordChips">
+          <button type="button" class="pchip is-on" data-ostatus="all">Todos</button>
+          <button type="button" class="pchip" data-ostatus="1">Novos</button>
+          <button type="button" class="pchip" data-ostatus="2">Preparando</button>
+          <button type="button" class="pchip" data-ostatus="3">Em entrega</button>
+          <button type="button" class="pchip" data-ostatus="4">Entregues</button>
+        </div>
+        <input type="search" class="ord-search" id="ordSearch" placeholder="Buscar por nº, nome, telefone…" aria-label="Buscar pedido">
       </div>
       <div class="orders" id="ordersList"></div>
       <div class="pix-pending-wrap" id="pixPendingWrap" hidden>
@@ -562,9 +572,36 @@
   </div>
 </div>
 
+<!-- ============ MODAL CANCELAR PEDIDO ============ -->
+<div class="modal" id="cancelModal" hidden>
+  <div class="modal-card cancel-card" role="dialog" aria-modal="true" aria-labelledby="cancelTitle">
+    <header class="modal-head">
+      <h2 id="cancelTitle">Cancelar pedido <span id="cancelNum"></span></h2>
+      <button class="x" id="cancelX" type="button" aria-label="Fechar">✕</button>
+    </header>
+    <div class="cancel-body">
+      <p class="hint">O estoque dos itens volta para a prateleira e o cliente recebe um aviso. Se o Pix já tinha sido pago, devolva o valor pelo Mercado Pago.</p>
+      <div class="cancel-chips" id="cancelChips">
+        <button type="button" data-reason="Cliente desistiu">Cliente desistiu</button>
+        <button type="button" data-reason="Endereço fora da área">Endereço fora da área</button>
+        <button type="button" data-reason="Sem estoque">Sem estoque</button>
+        <button type="button" data-reason="Pagamento não aprovado">Pagamento não aprovado</button>
+      </div>
+      <label class="field"><span>Motivo (opcional, só a loja vê)</span>
+        <textarea id="cancelReason" rows="2" maxlength="200" placeholder="Anote o que aconteceu"></textarea>
+      </label>
+    </div>
+    <footer class="modal-foot">
+      <span class="sp"></span>
+      <button class="btn ghost" id="cancelClose" type="button">Voltar</button>
+      <button class="btn danger" id="cancelOk" type="button">Cancelar pedido</button>
+    </footer>
+  </div>
+</div>
+
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261203a"></script>
+<script src="/painel/painel.js?v=20261203b"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>

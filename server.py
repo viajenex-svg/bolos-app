@@ -569,11 +569,71 @@ def send_mail(to, subject, text):
         s.send_message(msg)
 
 
+COUPON_RULE_DEFAULT = {'active': True, 'until': '', 'maxUses': 0,
+                       'uses': 0, 'minOrder': 0.0}
+
+
+def coupon_rule(st, code):
+    """Regra do cupom com defaults — instalações antigas só têm o percentual."""
+    rules = st.get('couponRules') if isinstance(st, dict) else None
+    r = rules.get(code) if isinstance(rules, dict) else None
+    out = dict(COUPON_RULE_DEFAULT)
+    if isinstance(r, dict):
+        out['active'] = r.get('active') is not False
+        until = str(r.get('until') or '')
+        out['until'] = until if re.match(r'^\d{4}-\d{2}-\d{2}$', until) else ''
+        try:
+            out['maxUses'] = max(0, min(100000, int(r.get('maxUses') or 0)))
+        except (TypeError, ValueError):
+            out['maxUses'] = 0
+        try:
+            out['uses'] = max(0, int(r.get('uses') or 0))
+        except (TypeError, ValueError):
+            out['uses'] = 0
+        try:
+            out['minOrder'] = max(0.0, round(float(r.get('minOrder') or 0), 2))
+        except (TypeError, ValueError):
+            out['minOrder'] = 0.0
+    return out
+
+
+def coupon_public(st):
+    """Cupons que o app pode mostrar: ativos, dentro da validade e com usos."""
+    cps = st.get('coupons') if isinstance(st, dict) else None
+    if not isinstance(cps, dict):
+        return {}
+    today = time.strftime('%Y-%m-%d')
+    out = {}
+    for code, pct in cps.items():
+        try:
+            pct = float(pct)
+        except (TypeError, ValueError):
+            continue
+        r = coupon_rule(st, code)
+        if not r['active'] or (r['until'] and today > r['until']):
+            continue
+        if r['maxUses'] and r['uses'] >= r['maxUses']:
+            continue
+        out[code] = pct
+    return out
+
+
+def bump_coupon_use(st, code):
+    """Conta o uso do cupom no pedido que já passou na validação."""
+    rules = st.get('couponRules')
+    if not isinstance(rules, dict):
+        rules = st['couponRules'] = {}
+    r = coupon_rule(st, code)
+    r['uses'] += 1
+    rules[code] = r
+
+
 def public_menu(data):
     st = data.get('store', {})
     store = {k: st.get(k) for k in (
         'name', 'tagline', 'logo', 'fee', 'minOrder', 'whatsapp',
-        'open', 'hours', 'address', 'coupons')}
+        'open', 'hours', 'address')}
+    store['coupons'] = coupon_public(st)
     store['open'] = is_open_now(st)
     store['hours'] = hours_text(st)
     store['delivery'] = delivery_cfg(st)
@@ -1596,7 +1656,9 @@ def ensure_push_cfg(data=None):
 
 def _push_payload(num, status):
     num = str(num)
-    if status == 9:
+    if status == 10:
+        title, body = 'Pedido cancelado', 'O pedido #%s foi cancelado. Fale com a loja se precisar.' % num
+    elif status == 9:
         title, body = 'Pix recebido ✅', 'Pagamento do pedido #%s confirmado.' % num
     elif status == 4:
         title, body = 'Pedido entregue ✓', 'Seu pedido #%s foi entregue. Bom apetite!' % num
@@ -1786,7 +1848,7 @@ def _push_send_admin(payload, subs):
 
 def _push_notify(data, order, status):
     """Agenda o envio em thread daemon; nunca atrasa nem derruba a resposta."""
-    if status not in (3, 4, 9) or _webpush is None:
+    if status not in (3, 4, 9, 10) or _webpush is None:
         return
     subs = [dict(s) for s in (order.get('push_subs') or []) if s.get('endpoint')]
     if not subs or not order.get('num'):
@@ -2481,7 +2543,7 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             if not self._need_auth():
                 return
-            return self._admin_cancel_pix(unquote(m.group(1)))
+            return self._admin_cancel(unquote(m.group(1)), self._body())
 
         if path == '/api/push/subscribe':
             return self._app_push_subscribe()
@@ -2560,6 +2622,12 @@ class Handler(BaseHTTPRequestHandler):
                             return self._err(400, 'status inválido')
                         new = st
                         o['status'] = st
+                    # pagamento na entrega (dinheiro/cartão): o operador confirma
+                    # que o cliente pagou — o caixa passa a contar o pedido
+                    if b.get('paid') is True and not o.get('paid'):
+                        o['paid'] = True
+                        o['paidAt'] = int(time.time())
+                        o['paidVia'] = 'manual'
                     save(data)
                     if new == 4:
                         _track_drop(data, o.get('num'))   # encerra o rastreio
@@ -2588,7 +2656,8 @@ class Handler(BaseHTTPRequestHandler):
             # Pedido que ainda não foi entregue nem pago: a criação tinha
             # reservado o estoque, então excluir devolve os itens à prateleira.
             # Venda concluída é só limpeza de lista — o produto já saiu.
-            if not order.get('paid') and int(order.get('status') or 1) < 4:
+            if (not order.get('paid') and not order.get('stockRestored')
+                    and int(order.get('status') or 1) < 4):
                 prods = {p['id']: p for p in data.get('products', [])}
                 for it in order.get('items') or []:
                     p = prods.get(it.get('pid'))
@@ -2824,6 +2893,31 @@ class Handler(BaseHTTPRequestHandler):
                 if 0 < v < 1:
                     clean[code] = round(v, 3)
             st['coupons'] = clean
+            # Regras dos cupons que ficaram. "uses" é contado pelo servidor:
+            # o valor antigo é preservado e o que vem do painel é ignorado.
+            old_rules = st.get('couponRules')
+            old_rules = old_rules if isinstance(old_rules, dict) else {}
+            incoming = b.get('couponRules')
+            incoming = incoming if isinstance(incoming, dict) else {}
+            rules = {}
+            for code in clean:
+                r = coupon_rule({'couponRules': old_rules}, code)
+                raw = incoming.get(code)
+                if isinstance(raw, dict):
+                    if 'active' in raw:
+                        r['active'] = raw.get('active') is not False
+                    until = str(raw.get('until') or '')
+                    r['until'] = until if re.match(r'^\d{4}-\d{2}-\d{2}$', until) else ''
+                    try:
+                        r['maxUses'] = max(0, min(100000, int(raw.get('maxUses') or 0)))
+                    except (TypeError, ValueError):
+                        r['maxUses'] = 0
+                    try:
+                        r['minOrder'] = max(0.0, round(float(raw.get('minOrder') or 0), 2))
+                    except (TypeError, ValueError):
+                        r['minOrder'] = 0.0
+                rules[code] = r
+            st['couponRules'] = rules
         save(data)
         out = dict(st)
         out['openNow'] = is_open_now(st)
@@ -3014,6 +3108,21 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 pct = 0.0
         pct = max(0.0, min(0.9, pct))
+        # Regras do cupom (validade, limite de usos, pedido mínimo): o app
+        # esconde os indisponíveis, mas quem decide é sempre o servidor.
+        rule = None
+        if coupon and pct > 0:
+            rule = coupon_rule(st, coupon)
+            today = time.strftime('%Y-%m-%d')
+            if not rule['active']:
+                return self._err(409, 'o cupom %s não está mais válido' % coupon)
+            if rule['until'] and today > rule['until']:
+                return self._err(409, 'o cupom %s expirou' % coupon)
+            if rule['maxUses'] and rule['uses'] >= rule['maxUses']:
+                return self._err(409, 'o cupom %s esgotou os usos' % coupon)
+            if rule['minOrder'] and subtotal < rule['minOrder']:
+                return self._err(409, 'o cupom %s vale em pedidos a partir de R$ %.2f'
+                                 % (coupon, rule['minOrder']))
         discount = round(subtotal * pct, 2) if pct > 0 else 0.0
         if coupon and discount <= 0:
             return self._err(409, 'o cupom %s não está mais válido' % coupon)
@@ -3055,6 +3164,8 @@ class Handler(BaseHTTPRequestHandler):
             if pix:
                 order['pix'] = pix
 
+        if rule is not None and discount > 0:
+            bump_coupon_use(st, coupon)
         data['orders'].insert(0, order)
         data['orders'] = data['orders'][:300]
         save(data)
@@ -3096,34 +3207,46 @@ class Handler(BaseHTTPRequestHandler):
         print('  Pedido %s cancelado pelo cliente' % num, flush=True)
         return self._json({'ok': True})
 
-    def _admin_cancel_pix(self, num):
-        """Painel desistiu do Pix: cancela e tira o pedido da fila.
+    def _admin_cancel(self, num, b):
+        """Painel cancela o pedido: devolve estoque, avisa o cliente e tira da fila.
 
-        Igual ao cancelamento do cliente, mas sem token: confere no MP antes
-        (nunca apaga pedido pago) e devolve estoque."""
+        Pedido entregue não dá para cancelar (o produto já saiu) — nesse caso o
+        painel usa "Apagar", que só limpa a lista. Venda de balcão é a exceção:
+        o operador pode corrigir um lançamento errado e receber o estoque de volta.
+        O Pix em aberto é conferido no MP antes: pagamento que caiu não passa."""
         data = load()
         o = next((x for x in data.get('orders', [])
                   if str(x.get('num')) == str(num)), None)
         if not o:
             return self._err(404, 'pedido não encontrado')
-        mp_verify(data, o, force=True)   # nunca cancelar um Pix já pago
-        if o.get('paid'):
-            return self._err(409, 'o Pix já foi pago — não dá para cancelar')
-        prods = {p['id']: p for p in data.get('products', [])}
-        for it in o.get('items') or []:
-            p = prods.get(it.get('pid'))
-            if p and p.get('stock') is not None:
-                p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+        st_now = int(o.get('status') or 1)
+        is_pdv = o.get('channel') == 'pdv'
+        mp_verify(data, o, force=True)   # nunca cancelar um Pix pago sem saber
+        if not is_pdv and st_now >= 4:
+            return self._err(409, 'pedido já entregue — use Apagar para limpar a lista')
+        reason = str(b.get('reason') or '').strip()[:200] or 'store'
+        if not o.get('stockRestored'):
+            prods = {p['id']: p for p in data.get('products', [])}
+            for it in o.get('items') or []:
+                p = prods.get(it.get('pid'))
+                if p and p.get('stock') is not None:
+                    p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+        # resumo para o cliente (o app mostra "cancelado pela loja") e para o
+        # webhook do Pix encontrar o pedido se o pagamento chegar atrasado
         stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
                                       'fee', 'total', 'pay', 'token', 'pix', 'name',
-                                      'phone', 'addr', 'cep', 'time', 'createdAt')}
+                                      'phone', 'addr', 'cep', 'time', 'createdAt', 'paid')}
         stub['cancelledAt'] = int(time.time())
         stub['cancelReason'] = 'store'
+        stub['cancelNote'] = reason
+        stub['stockRestored'] = True
         data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
         data['orders'] = [x for x in data['orders'] if x is not o]
         save(data)
-        print('  Pedido %s cancelado no painel' % num, flush=True)
-        return self._json({'ok': True})
+        _track_drop(data, num)
+        _push_notify(data, o, 10)
+        print('  Pedido %s cancelado no painel (%s)' % (num, reason), flush=True)
+        return self._json({'ok': True, 'refund': bool(o.get('paid'))})
 
     def _create_pdv_sale(self, b):
         """venda de balcão: vale fora do horário, sem frete, já concluída"""
