@@ -145,6 +145,8 @@
     hours: 'Seg a Sáb, 9h às 19h',
     whatsapp: '5511999999999',
     minOrder: 0,
+    address: '',
+    sched: { on: false, leadMin: 120, slotCap: 2, pickup: false },
     popular: [],
     suggest: [],
     sizes: [
@@ -860,6 +862,9 @@
 
   /* ---------------- carrinho ---------------- */
 
+  /* como receber (entrega/retirada) e quando (agora/agendado) */
+  var CO = { mode: 'delivery', when: 'now', day: '', slot: '', days: null, loading: false };
+
   function cartCount() {
     return store.cart.reduce(function (n, i) { return n + i.qty; }, 0);
   }
@@ -874,6 +879,7 @@
   }
 
   function feeNow() {
+    if (CO.mode === 'pickup') return 0;
     if (DELIVERY.tooFar) return 0;
     return DELIVERY.fee != null ? DELIVERY.fee : FEE;
   }
@@ -1045,20 +1051,161 @@
 
   $('#goCheckout').addEventListener('click', function () {
     if (!store.cart.length) return;
-    if (!STORE.open) { toast('A loja está fechada agora 😴'); return; }
+    var schedOn = !!(STORE.sched && STORE.sched.on);
+    if (!STORE.open && !schedOn) { toast('A loja está fechada agora 😴'); return; }
     var min = Number(STORE.minOrder) || 0;
     if (min > 0 && subtotal() < min - 0.004) {
       toast('Pedido mínimo ' + brl(min) + ' (faltam ' + brl(min - subtotal()) + ')');
       return;
     }
+    /* loja fechada: o pedido só sai agendado para um horário de funcionamento */
+    if (!STORE.open && schedOn) CO.when = 'later';
+    CO.days = null;   /* capacidade pode ter mudado desde a última visita */
     renderCheckout();
     openSheet($('#checkoutSheet'));
     coOpen = true;
   });
 
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  /* 'YYYY-MM-DD HH:MM' → 'dd/mm às HH:MM' */
+  function fmtSched(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(v || ''));
+    if (!m) return v || '';
+    return m[3] + '/' + m[2] + ' às ' + m[4] + ':' + m[5];
+  }
+
+  function schedDateLabel(day) {
+    try {
+      var p = day.split('-');
+      var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      var today = new Date();
+      today.setHours(0, 0, 0, 0);
+      var diff = Math.round((d - today) / 86400000);
+      if (diff === 0) return 'Hoje · ' + pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1);
+      if (diff === 1) return 'Amanhã · ' + pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1);
+      var wd = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][d.getDay()];
+      return wd + ' · ' + pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1);
+    } catch (e) { return day; }
+  }
+
+  function loadSlots() {
+    if (CO.loading) return;
+    if (CO.days) { renderSchedBlock(); return; }
+    CO.loading = true;
+    renderSchedBlock();
+    fetch('api/slots', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.sched) STORE.sched = d.sched;
+        CO.days = (d && d.days) || [];
+        CO.loading = false;
+        var open = CO.days.filter(function (x) { return !x.closed && x.slots.length; });
+        var cur = open.filter(function (x) { return x.day === CO.day; })[0];
+        if (!open.length) { CO.day = ''; CO.slot = ''; }
+        else if (!cur) { CO.day = open[0].day; CO.slot = ''; }
+        else if (!cur.slots.some(function (s) { return s.hm === CO.slot; })) CO.slot = '';
+        renderCheckout();
+      })
+      .catch(function () { CO.loading = false; CO.days = []; renderSchedBlock(); });
+  }
+
+  function renderSchedBlock() {
+    var box = $('#schedBox');
+    var schedOn = !!(STORE.sched && STORE.sched.on);
+    var whenBox = $('#coWhen');
+    if (whenBox) whenBox.hidden = !schedOn;
+    var whenLabel = $('#coWhenLabel');
+    if (whenLabel) whenLabel.hidden = !schedOn;
+    if (!schedOn) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = CO.when !== 'later';
+    if (box.hidden) return;
+    if (CO.loading) { box.innerHTML = '<p class="sched-msg">Buscando horários…</p>'; return; }
+    if (!CO.days || !CO.days.length) {
+      box.innerHTML = '<p class="sched-msg">Sem horários livres nos próximos dias.</p>';
+      return;
+    }
+    var daysHtml = CO.days.map(function (x) {
+      var dis = x.closed || !x.slots.length;
+      return '<button type="button" class="sched-chip' + (x.day === CO.day ? ' is-on' : '') +
+        (dis ? ' is-off' : '') + '" data-day="' + x.day + '"' + (dis ? ' disabled' : '') + '>' +
+        schedDateLabel(x.day) + '</button>';
+    }).join('');
+    var cur = CO.days.filter(function (x) { return x.day === CO.day; })[0];
+    var slotHtml = '';
+    if (cur) {
+      slotHtml = cur.slots.map(function (s) {
+        return '<button type="button" class="sched-chip sched-slot' + (s.hm === CO.slot ? ' is-on' : '') +
+          '" data-slot="' + s.hm + '">' + s.hm +
+          (s.left != null ? '<small>' + s.left + ' livre' + (s.left > 1 ? 's' : '') + '</small>' : '') +
+          '</button>';
+      }).join('') || '<p class="sched-msg">Nenhum horário livre nesse dia.</p>';
+    }
+    box.innerHTML =
+      '<b class="sched-title">Escolha o dia</b>' +
+      '<div class="sched-days">' + daysHtml + '</div>' +
+      '<b class="sched-title">Horário</b>' +
+      '<div class="sched-slots">' + slotHtml + '</div>' +
+      '<p class="sched-msg">' + (CO.slot
+        ? 'Encomenda para ' + schedDateLabel(CO.day) + ' às ' + CO.slot + '.'
+        : 'Escolha um horário livre.') + '</p>';
+  }
+
+  $('#coModes').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mode]');
+    if (!b) return;
+    CO.mode = b.getAttribute('data-mode');
+    renderCheckout();
+  });
+
+  $('#coWhen').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-when]');
+    if (!b) return;
+    CO.when = b.getAttribute('data-when');
+    if (CO.when === 'later') loadSlots();
+    renderCheckout();
+  });
+
+  $('#schedBox').addEventListener('click', function (e) {
+    var d = e.target.closest('[data-day]');
+    if (d && !d.disabled) { CO.day = d.getAttribute('data-day'); CO.slot = ''; renderCheckout(); return; }
+    var s = e.target.closest('[data-slot]');
+    if (s) { CO.slot = s.getAttribute('data-slot'); renderCheckout(); }
+  });
+
   function renderCheckout() {
-    $('#coAddrTitle').textContent = store.addr.title;
-    $('#coAddrText').textContent = store.addr.text;
+    var schedOn = !!(STORE.sched && STORE.sched.on);
+    var canPickup = schedOn && !!STORE.sched.pickup;
+    if (!canPickup) CO.mode = 'delivery';
+    var pickup = CO.mode === 'pickup';
+
+    var modes = $('#coModes');
+    if (modes) {
+      modes.hidden = !canPickup;
+      $$('#coModes .co-mode').forEach(function (b) {
+        b.classList.toggle('is-on', b.getAttribute('data-mode') === CO.mode);
+      });
+    }
+    var modeLabel = $('#coModeLabel');
+    if (modeLabel) modeLabel.hidden = !canPickup;
+
+    $('#addrCard').hidden = pickup;
+    var addrLabel = $('#coAddrLabel');
+    if (addrLabel) addrLabel.hidden = pickup;
+    var pickCard = $('#pickupCard');
+    if (pickCard) {
+      pickCard.hidden = !pickup;
+      if (pickup) $('#pickupAddr').textContent = STORE.address || 'Endereço combinado com a loja';
+    }
+    if (!pickup) {
+      $('#coAddrTitle').textContent = store.addr.title;
+      $('#coAddrText').textContent = store.addr.text;
+    }
+
+    $$('#coWhen .co-mode').forEach(function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-when') === (schedOn ? CO.when : 'now'));
+    });
+
     /* limpa tudo (itens, subtotal, entrega e total): só limpar .tline deixava
        a linha do Total (classe .srow) acumulando a cada re-render */
     $('#coSummary').innerHTML = '';
@@ -1071,10 +1218,14 @@
     if (discountValue() > 0) {
       rows.push('<div class="tline"><span>Cupom ' + esc(store.coupon) + '</span><b>−' + brl(discountValue()) + '</b></div>');
     }
-    var feeTxt = DELIVERY.tooFar ? '—' : brl(feeNow());
-    var tag = feeTag();
-    rows.push('<div class="tline' + (DELIVERY.tooFar ? ' fee-too-far' : '') + '">' +
-      '<span>Entrega' + (tag ? ' (' + esc(tag) + ')' : '') + '</span><b>' + feeTxt + '</b></div>');
+    if (pickup) {
+      rows.push('<div class="tline"><span>Retirada na loja</span><b>Grátis</b></div>');
+    } else {
+      var feeTxt = DELIVERY.tooFar ? '—' : brl(feeNow());
+      var tag = feeTag();
+      rows.push('<div class="tline' + (DELIVERY.tooFar ? ' fee-too-far' : '') + '">' +
+        '<span>Entrega' + (tag ? ' (' + esc(tag) + ')' : '') + '</span><b>' + feeTxt + '</b></div>');
+    }
     rows.push('<div class="srow total"><span>Total</span><b>' + brl(totalValue()) + '</b></div>');
 
     $('#coSummary').insertAdjacentHTML('beforeend', rows.join(''));
@@ -1083,13 +1234,22 @@
     var min = Number(STORE.minOrder) || 0;
     var missing = min - subtotal();
     var belowMin = min > 0 && missing > 0.004;
-    btn.disabled = DELIVERY.tooFar || belowMin;
-    btn.textContent = DELIVERY.tooFar ? 'Fora da área de entrega'
-      : (belowMin ? 'Pedido mínimo ' + brl(min) : 'Confirmar pedido');
+    var tooFar = !pickup && DELIVERY.tooFar;
+    var needSched = schedOn && CO.when === 'later' && !(CO.day && CO.slot);
+    var closedNow = !STORE.open && !(schedOn && CO.when === 'later');
+    btn.disabled = tooFar || belowMin || needSched || closedNow;
+    btn.textContent = tooFar ? 'Fora da área de entrega'
+      : (belowMin ? 'Pedido mínimo ' + brl(min)
+      : (needSched ? (CO.loading ? 'Buscando horários…' : 'Escolha o horário')
+      : (CO.when === 'later' && schedOn ? 'Agendar encomenda' : 'Confirmar pedido')));
+
     var note = $('#coFeeNote');
     if (note.dataset.keep === '1') {
       /* aviso de erro do último pedido: o refresh do cardápio não apaga */
-    } else if (DELIVERY.tooFar) {
+    } else if (closedNow) {
+      note.hidden = false;
+      note.textContent = 'A loja está fechada agora — escolha “Agendar” para uma encomenda.';
+    } else if (tooFar) {
       note.hidden = false;
       note.textContent = 'Esse CEP fica fora da área de entrega. Troque o endereço para continuar.';
     } else if (belowMin) {
@@ -1101,9 +1261,27 @@
       note.textContent = '';
     }
 
+    var eta = $('#coEtaNote');
+    if (eta) {
+      var etaP = eta.querySelector('p');
+      if (CO.when === 'later' && schedOn) {
+        eta.hidden = true;
+      } else {
+        eta.hidden = false;
+        if (etaP) {
+          etaP.innerHTML = pickup
+            ? 'Fica pronto em <b>30–40 min</b><br><small>Você retira na loja quando o app avisar.</small>'
+            : 'Previsão de entrega: <b>30–40 min</b><br><small>Forno a 180 °C — seu bolo só começa depois da confirmação.</small>';
+        }
+      }
+    }
+
     $$('#payList input[name="pay"]').forEach(function (r) {
       r.checked = r.value === store.pay;
     });
+
+    if (schedOn && CO.when === 'later' && !CO.days && !CO.loading) loadSlots();
+    renderSchedBlock();
   }
 
   $('#payList').addEventListener('change', function (e) {
@@ -1410,18 +1588,26 @@
 
   $('#placeOrder').addEventListener('click', function () {
     if (!store.cart.length || placing) return;
-    if (!STORE.open) { toast('A loja está fechada agora 😴'); return; }
+    var schedOn = !!(STORE.sched && STORE.sched.on);
+    var pickup = CO.mode === 'pickup' && schedOn && !!STORE.sched.pickup;
+    var scheduled = '';
+    if (schedOn && CO.when === 'later') scheduled = CO.day && CO.slot ? CO.day + ' ' + CO.slot : '';
+    if (!STORE.open && !scheduled) { toast('A loja está fechada agora — agende uma encomenda 😴'); return; }
     var min = Number(STORE.minOrder) || 0;
     if (min > 0 && subtotal() < min - 0.004) {
       toast('Pedido mínimo ' + brl(min) + ' (faltam ' + brl(min - subtotal()) + ')');
       return;
     }
-    if (!store.addr.cep) {
+    if (schedOn && CO.when === 'later' && !scheduled) {
+      toast('Escolha o dia e o horário da encomenda');
+      return;
+    }
+    if (!pickup && !store.addr.cep) {
       openAddressSheet(function () { renderCheckout(); openSheet($('#checkoutSheet')); });
       toast('Informe o CEP para calcular a entrega');
       return;
     }
-    if (DELIVERY.tooFar) { toast('Seu CEP fica fora da área de entrega 😕'); return; }
+    if (!pickup && DELIVERY.tooFar) { toast('Seu CEP fica fora da área de entrega 😕'); return; }
 
     placing = true;
     var btn = this;
@@ -1435,10 +1621,12 @@
     var payload = {
       pay: store.pay,
       coupon: store.coupon || '',
+      mode: pickup ? 'pickup' : 'delivery',
+      scheduled: scheduled,
       name: store.addr.name || '',
       phone: store.addr.phone || '',
-      cep: store.addr.cep || '',
-      addr: store.addr.text,
+      cep: pickup ? '' : (store.addr.cep || ''),
+      addr: pickup ? '' : store.addr.text,
       items: store.cart.map(function (i) {
         return { pid: i.pid, qty: i.qty, unit: i.unit, size: i.size, extras: i.extras, note: i.note };
       })
@@ -1479,6 +1667,8 @@
         name: so.name,
         phone: so.phone,
         addr: so.addr,
+        mode: so.mode === 'pickup' ? 'pickup' : 'delivery',
+        scheduled: so.scheduled || '',
         time: so.time,
         createdAt: so.createdAt,
         status: so.status || 1,
@@ -1498,6 +1688,13 @@
 
       closeSheets();
       $('#successNum').textContent = '#' + order.num;
+      var ss = $('#successSched');
+      if (ss) {
+        ss.hidden = !order.scheduled;
+        ss.textContent = order.scheduled
+          ? (order.mode === 'pickup' ? '🏪 Retirada na loja · ' : '📅 Encomenda para ') + fmtSched(order.scheduled)
+          : '';
+      }
       successNum = String(order.num);
       renderSuccessPix(order);
       openSheet($('#successSheet'));
@@ -1672,10 +1869,30 @@
 
     go('track');
 
+    var pickup = order.mode === 'pickup';
     $('#trackNum').textContent = '#' + order.num;
     $('#trackTotal').textContent = brl(order.total);
     renderTrackPix(order);
     $('#tlTime').textContent = order.time;
+
+    /* retirada muda os textos do trajeto; agendado ganha faixa com a data */
+    var sb = $('#trackSched');
+    if (sb) {
+      sb.hidden = !order.scheduled;
+      sb.textContent = order.scheduled
+        ? '📅 ' + (pickup ? 'Retirada' : 'Entrega') + ' agendada para ' + fmtSched(order.scheduled)
+        : '';
+    }
+    var tl3 = $('#tl3'), tl3s = $('#tl3s'), tl4 = $('#tl4'), tl4s = $('#tl4s');
+    if (tl3) tl3.textContent = pickup ? 'Pronta para retirada 🏪' : 'A caminho';
+    if (tl3s) tl3s.textContent = pickup ? 'Avisamos quando estiver pronta' : 'O entregador já saiu';
+    if (tl4) tl4.textContent = pickup ? 'Retirado' : 'Entregue';
+    if (tl4s) tl4s.textContent = pickup ? 'Obrigado!' : 'Bom apetite!';
+    if ((Number(order.status) || 1) < 4) {
+      $('#trackEta').textContent = order.scheduled
+        ? (pickup ? 'Retirada' : 'Entrega') + ': ' + fmtSched(order.scheduled)
+        : (pickup ? 'Retirada na loja' : 'Previsão: 30–40 min');
+    }
     var lines = order.items.map(function (i) {
       return '<div class="tline"><span>' + i.qty + '× ' + esc(i.name) + '</span><b>' + brl(i.unit * i.qty) + '</b></div>';
     });
@@ -1691,7 +1908,7 @@
         lines.push('<div class="tline"><span>Entrega</span><b>' + brl(fee) + '</b></div>');
       }
     }
-    lines.push('<div class="tline"><span>Endereço</span><b>' + esc(order.addr) + '</b></div>');
+    lines.push('<div class="tline"><span>' + (pickup ? 'Retirada' : 'Endereço') + '</span><b>' + esc(order.addr) + '</b></div>');
     $('#trackItems').innerHTML = lines.join('');
 
     setStatus(order.status || 1);
@@ -1900,7 +2117,9 @@
       (when ? '<div class="rc-line"><span>Data</span><b>' + esc(when) + '</b></div>' : '') +
       (order.name ? '<div class="rc-line"><span>Cliente</span><b>' + esc(order.name) + '</b></div>' : '') +
       (order.phone ? '<div class="rc-line"><span>WhatsApp</span><b>' + esc(order.phone) + '</b></div>' : '') +
-      '<div class="rc-addr">' + esc(order.addr || '') + '</div>' +
+      (order.scheduled ? '<div class="rc-line"><span>' + (order.mode === 'pickup' ? 'Retirada' : 'Entrega') +
+        '</span><b>' + esc(fmtSched(order.scheduled)) + '</b></div>' : '') +
+      '<div class="rc-addr">' + (order.mode === 'pickup' ? '🏪 Retirada na loja · ' : '') + esc(order.addr || '') + '</div>' +
       '<hr>' +
       '<table class="rc-items">' + rows + '</table>' +
       '<hr>' +
@@ -1945,6 +2164,7 @@
   $('#rcPrint').addEventListener('click', printReceipt);
 
   var STATUS_TEXT = ['', 'Pedido recebido', 'No forno 🎂', 'A caminho 🛵', 'Entregue ✓'];
+  var STATUS_PICKUP = ['', 'Pedido recebido', 'No forno 🎂', 'Pronta para retirada 🏪', 'Retirado ✓'];
 
   function setStatus(step) {
     var items = $$('#timeline li');
@@ -1952,9 +2172,11 @@
       li.classList.toggle('done', idx + 1 < step);
       li.classList.toggle('active', idx + 1 === step);
     });
-    $('#trackStatus').textContent = STATUS_TEXT[step] || 'Pedido recebido';
+    var o = tmapNum ? orderByNum(tmapNum) : null;
+    var pickup = !!(o && o.mode === 'pickup');
+    $('#trackStatus').textContent = (pickup ? STATUS_PICKUP : STATUS_TEXT)[step] || 'Pedido recebido';
     if (step === 4) {
-      $('#trackEta').textContent = 'Entregue — bom apetite!';
+      $('#trackEta').textContent = pickup ? 'Retirado — obrigado!' : 'Entregue — bom apetite!';
       $$('.track-pulse span')[0].style.background = 'var(--green)';
     }
     syncTrackView();
@@ -2035,6 +2257,14 @@
     var step = order ? (Number(order.status) || 1) : 1;
     var onTick = current === 'track' && !document.hidden;
 
+    /* retirada na loja não tem motoboy nem mapa */
+    if (order && order.mode === 'pickup') {
+      if (tmapTimer) { clearInterval(tmapTimer); tmapTimer = null; }
+      $('#trackMapWrap').hidden = true;
+      $('#trackMapHint').hidden = true;
+      return;
+    }
+
     if (step < 3 || step >= 4) {
       if (tmapTimer) { clearInterval(tmapTimer); tmapTimer = null; }
       $('#trackMapWrap').hidden = true;
@@ -2113,6 +2343,8 @@
   }
 
   function renderTrackData(d) {
+    var o = tmapNum ? orderByNum(tmapNum) : null;
+    if (o && o.mode === 'pickup') return;
     var map = ensureTrackMap();
     if (!map || d.status !== 3) return;
 
@@ -2703,6 +2935,8 @@
       if (pn) pn.textContent = STORE.pixAuto ? 'Aprovação na hora' : 'Combine no WhatsApp';
       if (s.fee != null) FEE = Number(s.fee) || 0;
       if (s.minOrder != null) STORE.minOrder = Number(s.minOrder) || 0;
+      if (s.address) STORE.address = s.address;
+      if (s.sched && typeof s.sched === 'object') STORE.sched = s.sched;
       if (s.coupons && typeof s.coupons === 'object') COUPONS = s.coupons;
       /* cupom que saiu do painel não pode continuar dando desconto no carrinho */
       if (store.coupon && !COUPONS[store.coupon]) { store.coupon = null; save(); }

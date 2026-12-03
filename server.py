@@ -171,6 +171,16 @@ DEFAULT_SCHEDULE = [
     {'closed': False, 'from': '09:00', 'to': '19:00'},   # sáb
 ]
 
+# encomendas agendadas (Loja → Encomendas): horários de 30 em 30 min
+DEFAULT_SCHED = {
+    'on': True,        # aceita agendamento no checkout
+    'leadMin': 120,    # antecedência mínima, em minutos
+    'slotCap': 2,      # encomendas por horário (0 = sem limite)
+    'pickup': True,    # "retirar na loja"
+}
+SCHED_STEP = 30        # intervalo entre horários oferecidos
+SCHED_DAYS = 7         # hoje + 6 dias
+
 
 def _hm(v):
     """'18:30' -> minutos desde a meia-noite (None se inválido)."""
@@ -229,6 +239,108 @@ def is_open_now(st):
     return False
 
 
+def sched_cfg(st):
+    """Config de encomendas agendadas, com defaults para data.json antigo."""
+    cfg = dict(DEFAULT_SCHED)
+    d = st.get('sched') if isinstance(st, dict) else None
+    if isinstance(d, dict):
+        if 'on' in d:
+            cfg['on'] = d.get('on') is not False
+        if 'pickup' in d:
+            cfg['pickup'] = d.get('pickup') is not False
+        try:
+            cfg['leadMin'] = max(0, min(10080, int(d.get('leadMin', cfg['leadMin']))))
+        except (TypeError, ValueError):
+            pass
+        try:
+            cfg['slotCap'] = max(0, min(50, int(d.get('slotCap', cfg['slotCap']))))
+        except (TypeError, ValueError):
+            pass
+    return cfg
+
+
+def sched_day_slots(st, wd):
+    """Horários (de 30 em 30 min) de um dia da semana — 0 = domingo."""
+    d = schedule_cfg(st)[wd]
+    if d['closed']:
+        return []
+    f, t = _hm(d['from']), _hm(d['to'])
+    if f is None or t is None:
+        return []
+    if t <= f:
+        t += 1440                     # fecha depois da meia-noite
+    out, m = [], f
+    while m < min(t, 1440):
+        out.append(_fmt_hm(m))
+        m += SCHED_STEP
+    return out
+
+
+def sched_days(data, st, now=None):
+    """Próximos dias com os horários ainda disponíveis para encomenda."""
+    cfg = sched_cfg(st)
+    now = int(time.time()) if now is None else now
+    tm = time.localtime(now)
+    midnight = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday,
+                            0, 0, 0, 0, 0, -1))
+    lead = now + cfg['leadMin'] * 60
+    counts = {}
+    for o in data.get('orders') or []:
+        sc = o.get('scheduled')
+        if sc:
+            counts[sc] = counts.get(sc, 0) + 1
+    sched = schedule_cfg(st)
+    out = []
+    for i in range(SCHED_DAYS):
+        lt = time.localtime(midnight + i * 86400)
+        day = time.strftime('%Y-%m-%d', lt)
+        wd = (lt.tm_wday + 1) % 7
+        closed = sched[wd]['closed']
+        slots = []
+        if cfg['on'] and not closed:
+            for hm in sched_day_slots(st, wd):
+                ts = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday,
+                                  int(hm[:2]), int(hm[3:]), 0, 0, 0, -1))
+                if ts < lead:
+                    continue
+                left = None
+                if cfg['slotCap'] > 0:
+                    left = max(0, cfg['slotCap'] - counts.get(day + ' ' + hm, 0))
+                    if left <= 0:
+                        continue
+                slots.append({'hm': hm, 'left': left})
+        out.append({'day': day, 'wd': wd, 'closed': closed, 'slots': slots})
+    return out
+
+
+def sched_check(data, st, sched_str, now=None):
+    """Valida 'YYYY-MM-DD HH:MM'. Devolve mensagem de erro ou '' se ok."""
+    cfg = sched_cfg(st)
+    if not cfg['on']:
+        return 'o agendamento de encomendas está desativado'
+    sc = str(sched_str or '').strip()[:16]
+    m = re.match(r'^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$', sc)
+    if not m:
+        return 'horário de encomenda inválido'
+    day, hm = sc[:10], sc[11:16]
+    now = int(time.time()) if now is None else now
+    target = next((d for d in sched_days(data, st, now)
+                   if d['day'] == day), None)
+    if target is None:
+        return 'escolha uma data dos próximos %d dias' % SCHED_DAYS
+    if target['closed']:
+        return 'a loja não abre nesse dia'
+    if all(s['hm'] != hm for s in target['slots']):
+        if hm not in sched_day_slots(st, target['wd']):
+            return 'escolha um horário dentro do funcionamento da loja'
+        ts = time.mktime((int(day[:4]), int(day[5:7]), int(day[8:10]),
+                          int(hm[:2]), int(hm[3:]), 0, 0, 0, -1))
+        if ts < now + cfg['leadMin'] * 60:
+            return 'a encomenda precisa de pelo menos %d min de antecedência' % cfg['leadMin']
+        return 'esse horário já está cheio — escolha outro'
+    return ''
+
+
 def hours_text(st):
     if not st.get('hoursAuto'):
         return str(st.get('hours') or '')
@@ -284,6 +396,7 @@ DEFAULT = {
         'hours': 'Seg a Sáb, 9h às 19h',
         'hoursAuto': False,
         'schedule': [dict(d) for d in DEFAULT_SCHEDULE],
+        'sched': dict(DEFAULT_SCHED),
         'address': 'Rua das Brasas, 128 — Centro',
         'originCep': '',
         'originLat': None,
@@ -637,6 +750,7 @@ def public_menu(data):
     store['open'] = is_open_now(st)
     store['hours'] = hours_text(st)
     store['delivery'] = delivery_cfg(st)
+    store['sched'] = sched_cfg(st)
     bans = banners_cfg(st)
     store['banners'] = [b for b in bans if b.get('active') is not False]
     store['popup'] = popup_cfg(st)
@@ -1379,7 +1493,9 @@ def public_order(o):
            'subtotal': o.get('subtotal'), 'discount': o.get('discount') or 0,
            'coupon': o.get('coupon') or '', 'fee': o.get('fee'),
            'total': o.get('total'), 'name': o.get('name'), 'addr': o.get('addr'),
-           'pay': o.get('pay'), 'paid': bool(o.get('paid'))}
+           'pay': o.get('pay'), 'paid': bool(o.get('paid')),
+           'mode': 'pickup' if o.get('mode') == 'pickup' else 'delivery',
+           'scheduled': o.get('scheduled') or ''}
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
@@ -1654,14 +1770,18 @@ def ensure_push_cfg(data=None):
         return cfg
 
 
-def _push_payload(num, status):
+def _push_payload(num, status, pickup=False):
     num = str(num)
     if status == 10:
         title, body = 'Pedido cancelado', 'O pedido #%s foi cancelado. Fale com a loja se precisar.' % num
     elif status == 9:
         title, body = 'Pix recebido ✅', 'Pagamento do pedido #%s confirmado.' % num
+    elif status == 4 and pickup:
+        title, body = 'Pedido finalizado ✓', 'Seu pedido #%s foi retirado. Obrigado!' % num
     elif status == 4:
         title, body = 'Pedido entregue ✓', 'Seu pedido #%s foi entregue. Bom apetite!' % num
+    elif pickup:
+        title, body = 'Encomenda pronta! 🏪', 'Seu pedido #%s já pode ser retirado na loja.' % num
     else:
         title, body = 'Saiu para entrega! 🛵', 'Seu pedido #%s está a caminho.' % num
     return {'title': title, 'body': body, 'tag': 'order-%s' % num,
@@ -1683,9 +1803,16 @@ def _push_payload_admin(order):
     except (TypeError, ValueError):
         total = 'R$ 0,00'
     who = (str(order.get('name') or '').strip() or 'Cliente').split(' ')[0]
+    extra = []
+    if order.get('mode') == 'pickup':
+        extra.append('🏪 retirada')
+    sc = str(order.get('scheduled') or '')
+    if sc:
+        extra.append('📅 %s/%s %s' % (sc[8:10], sc[5:7], sc[11:16]))
+    suffix = (' · ' + ' · '.join(extra)) if extra else ''
     pix_open = bool(order.get('pix')) and not order.get('paid') and order.get('channel') != 'pdv'
     return {'title': ('⏳ Pix pendente #%s' if pix_open else 'Novo pedido #%s 🧾') % num,
-            'body': '%s · %d item(ns) · %s' % (who, qty, total),
+            'body': '%s · %d item(ns) · %s%s' % (who, qty, total, suffix),
             'tag': 'admin-order-%s' % num,
             'url': '/painel/?aba=pedidos',
             'num': num, 'panel': True}
@@ -1854,16 +1981,17 @@ def _push_notify(data, order, status):
     if not subs or not order.get('num'):
         return
     threading.Thread(target=_push_send, daemon=True,
-                     args=(str(order.get('num')), status, subs)).start()
+                     args=(str(order.get('num')), status, subs,
+                           order.get('mode') == 'pickup')).start()
 
 
-def _push_send(num, status, subs):
+def _push_send(num, status, subs, pickup=False):
     if _webpush is None:
         return
     cfg = ensure_push_cfg()
     if not cfg:
         return
-    payload = json.dumps(_push_payload(num, status), ensure_ascii=False)
+    payload = json.dumps(_push_payload(num, status, pickup), ensure_ascii=False)
     priv = _vapid_der(cfg.get('private'))
     gone = []
     sent = 0
@@ -2270,6 +2398,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/menu':
             return self._json(public_menu(data))
 
+        if path == '/api/slots':
+            st = data['store']
+            return self._json({'ok': True, 'sched': sched_cfg(st),
+                               'days': sched_days(data, st)})
+
         m = re.match(r'^/api/order/([^/]+)$', path)
         if m:
             if not rate_ok(self.client_address[0]):
@@ -2381,7 +2514,9 @@ class Handler(BaseHTTPRequestHandler):
             pix_sweep(data)
             changed = False
             for o in data.get('orders', []):
-                if int(o.get('status') or 1) < 4 and not o.get('mtoken'):
+                # retirada na loja não tem motoboy — nunca gera link
+                if (int(o.get('status') or 1) < 4 and not o.get('mtoken')
+                        and o.get('mode') != 'pickup'):
                     o['mtoken'] = uuid.uuid4().hex[:16]   # link do motoboy p/ pedidos antigos
                     changed = True
             if changed:
@@ -2877,6 +3012,22 @@ class Handler(BaseHTTPRequestHandler):
             st['hoursAuto'] = bool(b['hoursAuto'])
         if isinstance(b.get('schedule'), list):
             st['schedule'] = schedule_cfg({'schedule': b['schedule']})
+        if isinstance(b.get('sched'), dict):
+            d = b['sched']
+            cfg = sched_cfg(st)
+            if 'on' in d:
+                cfg['on'] = d.get('on') is not False
+            if 'pickup' in d:
+                cfg['pickup'] = d.get('pickup') is not False
+            try:
+                cfg['leadMin'] = max(0, min(10080, int(d.get('leadMin', cfg['leadMin']))))
+            except (TypeError, ValueError):
+                pass
+            try:
+                cfg['slotCap'] = max(0, min(50, int(d.get('slotCap', cfg['slotCap']))))
+            except (TypeError, ValueError):
+                pass
+            st['sched'] = cfg
         if 'originCep' in b:
             cep = norm_cep(b['originCep'])
             if cep != norm_cep(st.get('originCep')):
@@ -3083,7 +3234,17 @@ class Handler(BaseHTTPRequestHandler):
 
         data = load()
         st = data['store']
-        if not is_open_now(st):
+        cfg = sched_cfg(st)
+        mode = 'pickup' if str(b.get('mode') or '') == 'pickup' else 'delivery'
+        if mode == 'pickup' and not cfg['pickup']:
+            return self._err(409, 'retirada na loja não está disponível')
+        scheduled = str(b.get('scheduled') or '').strip()[:16]
+        if scheduled:
+            # encomenda para outro horário vale mesmo com a loja fechada agora
+            msg = sched_check(data, st, scheduled)
+            if msg:
+                return self._err(409, msg)
+        elif not is_open_now(st):
             return self._err(409, 'a loja está fechada no momento')
 
         prods = {p['id']: p for p in data['products']}
@@ -3117,24 +3278,30 @@ class Handler(BaseHTTPRequestHandler):
             if p.get('stock') is not None:
                 p['stock'] = max(0, p['stock'] - it['qty'])
 
-        cep = norm_cep(b.get('cep'))
-        geo = calc_fee(data, cep)
-        if not geo.get('ok'):
-            return self._err(409, 'não entregamos nesse endereço (%.1f km)'
-                             % (geo.get('km') or 0))
-        fee = float(geo.get('fee') or 0)
-
-        # coordenadas do destino para o mapa do rastreio (modo fixo também resolve)
+        # retirada na loja: sem taxa, sem CEP e sem ponto de entrega
+        cep = ''
+        geo = {}
         dest = None
-        try:
-            if geo.get('lat') is not None and geo.get('lon') is not None:
-                dest = (float(geo['lat']), float(geo['lon']))
-        except (TypeError, ValueError):
-            dest = None
-        if dest is None and cep:
-            r = resolve_cep(cep)
-            if r.get('lat') is not None:
-                dest = (float(r['lat']), float(r['lon']))
+        if mode == 'pickup':
+            fee = 0.0
+        else:
+            cep = norm_cep(b.get('cep'))
+            geo = calc_fee(data, cep)
+            if not geo.get('ok'):
+                return self._err(409, 'não entregamos nesse endereço (%.1f km)'
+                                 % (geo.get('km') or 0))
+            fee = float(geo.get('fee') or 0)
+
+            # coordenadas do destino para o mapa (modo fixo também resolve)
+            try:
+                if geo.get('lat') is not None and geo.get('lon') is not None:
+                    dest = (float(geo['lat']), float(geo['lon']))
+            except (TypeError, ValueError):
+                dest = None
+            if dest is None and cep:
+                r = resolve_cep(cep)
+                if r.get('lat') is not None:
+                    dest = (float(r['lat']), float(r['lon']))
         # cupom: o app mostra o desconto no carrinho, então o servidor precisa
         # aplicar o mesmo desconto (senão o total do Pix e do rastreio divergem)
         subtotal = round(total, 2)
@@ -3193,18 +3360,23 @@ class Handler(BaseHTTPRequestHandler):
             'name': str(b.get('name') or '')[:60],
             'phone': re.sub(r'\D', '', str(b.get('phone') or ''))[:13],
             'token': uuid.uuid4().hex[:16],
-            'mtoken': uuid.uuid4().hex[:16],
-            'cep': geo.get('cep') or cep,
+            # retirada na loja não tem link de motoboy
+            'mtoken': '' if mode == 'pickup' else uuid.uuid4().hex[:16],
+            'mode': mode,
+            'cep': '' if mode == 'pickup' else (geo.get('cep') or cep),
             'km': geo.get('km'),
-            'feeSource': geo.get('source'),
+            'feeSource': 'pickup' if mode == 'pickup' else geo.get('source'),
             'destLat': round(dest[0], 5) if dest else None,
             'destLon': round(dest[1], 5) if dest else None,
-            'addr': str(b.get('addr') or st.get('address') or '')[:200],
+            'addr': str((st.get('address') if mode == 'pickup' else b.get('addr'))
+                        or st.get('address') or '')[:200],
             'time': time.strftime('%H:%M'),
             'createdAt': int(time.time()),
             'status': 1,
             'paid': False,
         }
+        if scheduled:
+            order['scheduled'] = scheduled
 
         # Pix automático: cobra na conta do Mercado Pago configurada no painel.
         # Se o MP falhar, o pedido é criado do mesmo jeito (pix fica de fora).

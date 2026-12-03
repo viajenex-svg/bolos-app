@@ -69,12 +69,19 @@
     return out;
   }
   var STATUS = ['Recebido', 'No forno', 'A caminho', 'Entregue'];
+  var STATUS_PICKUP = ['Recebido', 'No forno', 'Pronta', 'Retirado'];
   var PAY = { pix: 'Pix', card: 'Cartão', cash: 'Dinheiro' };
 
   // ---------------------------------------------------------------- util
 
   function money(v) {
     return 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ',');
+  }
+
+  /* 'YYYY-MM-DD HH:MM' → 'dd/mm HH:MM' */
+  function fmtSched(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(v || ''));
+    return m ? m[3] + '/' + m[2] + ' ' + m[4] + ':' + m[5] : (v || '');
   }
 
   function esc(s) {
@@ -576,7 +583,10 @@
   }
 
   function orderMatches(o) {
-    if (ordFilter !== 'all' && String(Math.min(4, Math.max(1, Number(o.status) || 1))) !== ordFilter) return false;
+    if (ordFilter === 'sched') {
+      if (!o.scheduled) return false;
+    } else if (ordFilter !== 'all' &&
+               String(Math.min(4, Math.max(1, Number(o.status) || 1))) !== ordFilter) return false;
     if (!ordQuery) return true;
     var hay = (String(o.num || '') + ' ' + String(o.name || '') + ' ' +
       String(o.phone || '') + ' ' + String(o.addr || '')).toLowerCase();
@@ -630,13 +640,14 @@
         var full = (tel.indexOf('55') === 0 && tel.length >= 12) ? tel : '55' + tel;
         var first = (o.name || '').split(' ')[0];
         var msg = 'Olá' + (first ? ' ' + first : '') + '! Seu pedido #' + o.num +
-          ' saiu para entrega 🛵 Já está a caminho.';
+          (o.mode === 'pickup' ? ' está pronto para retirada 🏪' : ' saiu para entrega 🛵 Já está a caminho.');
         waHref = 'https://wa.me/' + full + '?text=' + encodeURIComponent(msg);
       }
       var mbHref = o.mtoken
         ? location.origin + '/motoboy/?o=' + encodeURIComponent(o.num) + '&t=' + encodeURIComponent(o.mtoken)
         : '';
-      var btns = isPdv ? '' : STATUS.map(function (label, i) {
+      var labels = o.mode === 'pickup' ? STATUS_PICKUP : STATUS;
+      var btns = isPdv ? '' : labels.map(function (label, i) {
         var n = i + 1;
         var cls = n === st ? 'on' : (n === st + 1 ? 'next' : '');
         return '<button type="button" class="' + cls + '" data-status="' + n + '">' + label + '</button>';
@@ -648,13 +659,16 @@
         '<div><b>#' + esc(o.num) + '</b>' +
           (who ? ' <span class="who">' + esc(who) + '</span>' : '') +
           ' <span class="when">' + when + '</span>' +
-          (isPdv ? ' <span class="pdv-tag">Balcão</span>' : '') + '</div>' +
+          (isPdv ? ' <span class="pdv-tag">Balcão</span>' : '') +
+          (o.scheduled ? ' <span class="sched-tag">📅 ' + esc(fmtSched(o.scheduled)) + '</span>' : '') +
+          (o.mode === 'pickup' ? ' <span class="pickup-tag">🏪 Retirada</span>' : '') + '</div>' +
         '<span class="order-total">' + money(o.total) + '</span>' +
         '</div>' +
         '<ul class="order-items">' + items + '</ul>' +
         (disc > 0 ? '<div class="order-disc">Desconto −' + money(disc) + '</div>' : '') +
         '<div class="order-meta">' +
-        (isPdv ? '<span>🏪 Venda no balcão</span>' : '<span>📍 ' + esc(o.addr || '—') + '</span>') +
+        (isPdv ? '<span>🏪 Venda no balcão</span>'
+               : '<span>' + (o.mode === 'pickup' ? '🏪 Retirada · ' : '📍 ') + esc(o.addr || '—') + '</span>') +
         (tel ? '<span>📞 ' + esc(tel) + '</span>' : '') +
         '<span>💳 ' + esc(PAY[o.pay] || o.pay || '—') + '</span>' +
         (o.paid ? '<span class="paid-tag">Pix pago ✅</span>'
@@ -921,6 +935,11 @@
     $('#stMinFee').value = d.minFee;
     $('#stMaxKm').value = d.maxKm;
     $('#stRoad').value = d.roadFactor;
+    var sc = schedCfg();
+    $('#stSchedOn').checked = sc.on;
+    $('#stSchedPickup').checked = sc.pickup;
+    $('#stSchedLead').value = sc.leadMin;
+    $('#stSchedCap').value = sc.slotCap;
     renderFeePreview();
     renderHours();
     renderBanners(s.banners);
@@ -936,6 +955,18 @@
   /* ---------------- horário de funcionamento ---------------- */
 
   var DAY_NAMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+  function schedCfg() {
+    var d = state.store.sched;
+    var out = { on: true, leadMin: 120, slotCap: 2, pickup: true };
+    if (d && typeof d === 'object') {
+      if (d.on !== undefined) out.on = d.on !== false;
+      if (d.pickup !== undefined) out.pickup = d.pickup !== false;
+      if (isFinite(Number(d.leadMin))) out.leadMin = Math.max(0, Math.round(Number(d.leadMin)));
+      if (isFinite(Number(d.slotCap))) out.slotCap = Math.max(0, Math.round(Number(d.slotCap)));
+    }
+    return out;
+  }
 
   function scheduleCfg() {
     var s = state.store.schedule;
@@ -2729,7 +2760,7 @@
           return String(o.num) === String(num) ? d.order : o;
         });
         renderOrders();
-        toast('Pedido #' + num + ' → ' + STATUS[status - 1]);
+        toast('Pedido #' + num + ' → ' + (d.order && d.order.mode === 'pickup' ? STATUS_PICKUP : STATUS)[status - 1]);
       })
       .catch(function (err) { toast(err.message); });
   });
@@ -2860,6 +2891,11 @@
       return;
     }
 
+    var leadMin = parseInt($('#stSchedLead').value, 10);
+    if (!isFinite(leadMin)) leadMin = 120;
+    var slotCap = parseInt($('#stSchedCap').value, 10);
+    if (!isFinite(slotCap)) slotCap = 2;
+
     var body = {
       name: $('#stName').value.trim(),
       tagline: $('#stTagline').value.trim(),
@@ -2869,6 +2905,12 @@
       hours: $('#stHours').value.trim(),
       hoursAuto: $('#stHoursAuto').checked,
       schedule: readSchedule(),
+      sched: {
+        on: $('#stSchedOn').checked,
+        pickup: $('#stSchedPickup').checked,
+        leadMin: Math.max(0, Math.min(10080, leadMin)),
+        slotCap: Math.max(0, Math.min(50, slotCap))
+      },
       address: $('#stAddr').value.trim(),
       email: $('#stEmail').value.trim(),
       originCep: originCep,

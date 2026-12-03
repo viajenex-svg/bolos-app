@@ -10,7 +10,14 @@
   var POLL = 5000;
 
   var STATUS = ['Recebido', 'No forno', 'A caminho', 'Entregue'];
+  var STATUS_PICKUP = ['Recebido', 'No forno', 'Pronta', 'Retirado'];
   var PAY = { pix: 'Pix', card: 'Cartão', cash: 'Dinheiro' };
+
+  /* 'YYYY-MM-DD HH:MM' → 'dd/mm HH:MM' */
+  function fmtSched(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(v || ''));
+    return m ? m[3] + '/' + m[2] + ' ' + m[4] + ':' + m[5] : (v || '');
+  }
 
   var orders = [];
   var filter = 'live';
@@ -253,7 +260,7 @@
 
   function stepsHTML(o) {
     var st = Math.min(4, Math.max(1, Number(o.status) || 1));
-    var short = ['Recebido', 'No forno', 'A caminho', 'Entregue'];
+    var short = o.mode === 'pickup' ? STATUS_PICKUP : ['Recebido', 'No forno', 'A caminho', 'Entregue'];
     return '<div class="steps">' + short.map(function (lbl, i) {
       var n = i + 1;
       var cls = n === st ? 'on' : (n === st + 1 ? 'next' : '');
@@ -271,15 +278,19 @@
     var mbHref = o.mtoken
       ? location.origin + '/motoboy/?o=' + encodeURIComponent(o.num) + '&t=' + encodeURIComponent(o.mtoken)
       : '';
+    var tags = (o.scheduled ? '<span class="tag sched">📅 ' + esc(fmtSched(o.scheduled)) + '</span>' : '') +
+      (o.mode === 'pickup' ? '<span class="tag pickup">🏪 Retirada</span>' : '');
     return '<article class="order st' + st + '" data-num="' + esc(o.num) + '">' +
       '<div class="oh"><span class="num">#' + esc(o.num) + '</span>' +
-      '<span class="meta"><b>' + STATUS[st - 1] + '</b><small>' + when + ' · ' + ago(o.createdAt) + '</small></span></div>' +
+      '<span class="meta"><b>' + (o.mode === 'pickup' ? STATUS_PICKUP : STATUS)[st - 1] + '</b>' +
+      '<small>' + when + ' · ' + ago(o.createdAt) + '</small></span></div>' +
+      (tags ? '<div class="ord-tags">' + tags + '</div>' : '') +
       '<div class="cust">👤 <b>' + esc(o.name || 'Cliente') + '</b>' +
       (tel ? '<a href="tel:' + esc(tel) + '">📞 ' + esc(fmtPhone(tel)) + '</a>' : '') +
       '</div>' +
       '<ul class="items">' + (o.items || []).map(itemHTML).join('') + '</ul>' +
       '<div class="meta-row">' +
-      '<span>📍 <b>' + esc(o.addr || '—') + '</b></span>' +
+      '<span>' + (o.mode === 'pickup' ? '🏪' : '📍') + ' <b>' + esc(o.addr || '—') + '</b></span>' +
       '<span>💳 <b>' + esc(PAY[o.pay] || o.pay || '—') + '</b></span>' +
       '</div>' +
       '<div class="total-row"><span class="lbl">Total</span><span class="val">' + money(o.total) + '</span></div>' +
@@ -367,12 +378,13 @@
     b.disabled = true;
     api('/api/admin/orders/' + encodeURIComponent(num), { method: 'PUT', body: { status: status } })
       .then(function () {
+        var ord = null;
         orders = orders.map(function (o) {
-          if (String(o.num) === String(num)) o.status = status;
+          if (String(o.num) === String(num)) { o.status = status; ord = o; }
           return o;
         });
         render();
-        toast('#' + num + ' → ' + STATUS[status - 1]);
+        toast('#' + num + ' → ' + (ord && ord.mode === 'pickup' ? STATUS_PICKUP : STATUS)[status - 1]);
       })
       .catch(function (err) {
         b.disabled = false;

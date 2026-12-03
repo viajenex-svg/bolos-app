@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261203c">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261203f">
 </head>
 <body>
 
@@ -162,6 +162,7 @@
           <button type="button" class="pchip" data-ostatus="2">Preparando</button>
           <button type="button" class="pchip" data-ostatus="3">Em entrega</button>
           <button type="button" class="pchip" data-ostatus="4">Entregues</button>
+          <button type="button" class="pchip" data-ostatus="sched">📅 Encomendas</button>
         </div>
         <input type="search" class="ord-search" id="ordSearch" placeholder="Buscar por nº, nome, telefone…" aria-label="Buscar pedido">
       </div>
@@ -347,6 +348,22 @@
                     </div>
                   </label>
                   <p class="fee-hint" id="testCepResult"></p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>
+          <span class="acc-ico">📅</span>
+          <span class="acc-txt"><b>Encomendas agendadas e retirada</b><small>Horários, antecedência e retirar na loja</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <label class="check"><input id="stSchedOn" type="checkbox"> <span>Aceitar encomenda agendada no checkout</span></label>
+          <label class="check"><input id="stSchedPickup" type="checkbox"> <span>Oferecer “Retirar na loja” (sem taxa de entrega)</span></label>
+          <div class="two">
+            <label class="field"><span>Antecedência mínima (min)</span><input id="stSchedLead" type="number" min="0" max="10080" step="30" inputmode="numeric"></label>
+            <label class="field"><span>Encomendas por horário (0 = sem limite)</span><input id="stSchedCap" type="number" min="0" max="50" step="1" inputmode="numeric"></label>
+          </div>
+          <p class="fee-hint">Horários de 30 em 30 minutos, dentro do funcionamento da loja, para os próximos 7 dias. Fora do horário a loja só aceita encomenda para um horário futuro.</p>
         </div>
       </details>
       <details class="acc">
@@ -623,7 +640,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261203c"></script>
+<script src="/painel/painel.js?v=20261203f"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>
