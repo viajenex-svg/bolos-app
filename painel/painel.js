@@ -16,6 +16,7 @@
   var pollTimer = null;
   var stockTimers = {};
   var cashPeriod = 'today';
+  var cashLog = [];            // sangrias e fechamentos (histórico do caixa)
   var ordFilter = 'all';       // filtro por etapa na aba Pedidos
   var ordQuery = '';           // busca por número, nome, telefone ou endereço
 
@@ -453,6 +454,7 @@
       state.mp = d.mp || {};
       state.appDevices = d.appDevices || 0;
       state.broadcastLog = d.broadcast_log || [];
+      cashLog = d.cash || [];
       alertNewOrders(syncOrders(state.orders));
       renderAll();
     }).catch(function (e) {
@@ -2189,7 +2191,192 @@
             '<span class="rev">' + money(t.revenue) + '</span></div>';
         }).join('')
       : '<p class="cash-empty">Nenhuma venda no período.</p>';
+
+    renderClose();
   }
+
+  // ---------------------------------------------------------------- fechamento
+
+  /* Resumo do caixa de hoje: vendas em dinheiro, sangrias e o esperado. */
+  function cashToday() {
+    var t0 = periodStart('today');
+    var sales = 0, n = 0;
+    state.orders.forEach(function (o) {
+      if ((Number(o.createdAt) || 0) >= t0 && isReceived(o) && o.pay === 'cash') {
+        sales += Number(o.total) || 0;
+        n++;
+      }
+    });
+    var sangria = 0;
+    cashLog.forEach(function (c) {
+      if (c.type === 'sangria' && (Number(c.at) || 0) >= t0) sangria += Number(c.amount) || 0;
+    });
+    return { sales: sales, n: n, sangria: sangria, expected: sales - sangria };
+  }
+
+  function renderClose() {
+    var box = $('#closeSummary');
+    if (!box) return;
+    var c = cashToday();
+    box.innerHTML =
+      '<div class="cc-line"><span>Vendas em dinheiro hoje</span><b>' + money(c.sales) + '</b>' +
+        '<small>' + c.n + ' venda(s)</small></div>' +
+      '<div class="cc-line"><span>Sangrias de hoje</span><b>' + money(c.sangria) + '</b></div>' +
+      '<div class="cc-line total"><span>Esperado na gaveta</span><b>' + money(c.expected) + '</b></div>';
+    updateCloseDiff();
+    renderCashLog();
+  }
+
+  function updateCloseDiff() {
+    var el = $('#closeDiff');
+    if (!el) return;
+    var v = parseFloat($('#closeCounted').value);
+    var c = cashToday();
+    if (isNaN(v)) {
+      el.className = 'close-diff';
+      el.textContent = 'Digite o dinheiro contado para conferir.';
+      return;
+    }
+    var diff = v - c.expected;
+    if (Math.abs(diff) < 0.005) {
+      el.className = 'close-diff ok';
+      el.textContent = '✓ Caixa bate certinho';
+    } else if (diff > 0) {
+      el.className = 'close-diff up';
+      el.textContent = 'Sobra de ' + money(diff);
+    } else {
+      el.className = 'close-diff down';
+      el.textContent = 'Falta ' + money(-diff);
+    }
+  }
+
+  function renderCashLog() {
+    var box = $('#cashLog');
+    if (!box) return;
+    var list = (cashLog || []).slice(0, 30);
+    if (!list.length) {
+      box.innerHTML = '<p class="cash-empty">Nenhuma sangria ou fechamento ainda.</p>';
+      return;
+    }
+    box.innerHTML = list.map(function (c) {
+      var d = new Date((Number(c.at) || 0) * 1000);
+      var when = pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes());
+      if (c.type === 'sangria') {
+        return '<div class="cl-row"><span class="cl-ico">↘</span><b>Sangria</b>' +
+          '<span class="cl-when">' + when + '</span>' +
+          '<span class="cl-amt">−' + money(c.amount) + '</span>' +
+          (c.note ? '<span class="cl-note">' + esc(c.note) + '</span>' : '') + '</div>';
+      }
+      var diff = Number(c.diff) || 0;
+      var ok = Math.abs(diff) < 0.005;
+      var tag = ok ? '✓ certo' : (diff > 0 ? 'sobra ' + money(diff) : 'falta ' + money(-diff));
+      return '<div class="cl-row"><span class="cl-ico">🔒</span><b>Fechamento</b>' +
+        '<span class="cl-when">' + when + '</span>' +
+        '<span class="cl-amt">' + money(c.counted) + '</span>' +
+        '<span class="cl-tag ' + (ok ? 'ok' : (diff > 0 ? 'up' : 'down')) + '">' + tag + '</span>' +
+        (c.note ? '<span class="cl-note">' + esc(c.note) + '</span>' : '') + '</div>';
+    }).join('');
+  }
+
+  function cashPost(body, okMsg) {
+    api('/api/admin/cash', { method: 'POST', body: body }).then(function (d) {
+      cashLog = [d.entry].concat(cashLog || []);
+      renderClose();
+      toast(okMsg);
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  $('#sangriaBtn').addEventListener('click', function () {
+    var raw = prompt('Quanto saiu da gaveta (sangria)? Ex.: 150,00');
+    if (raw == null) return;
+    var v = parseFloat(String(raw).replace(',', '.'));
+    if (isNaN(v) || v <= 0) { toast('Valor inválido'); return; }
+    var note = prompt('Motivo da sangria (opcional):') || '';
+    cashPost({ type: 'sangria', amount: v, note: note },
+      'Sangria de ' + money(v) + ' registrada');
+  });
+
+  $('#closeBtn').addEventListener('click', function () {
+    var c = cashToday();
+    var v = parseFloat($('#closeCounted').value);
+    if (isNaN(v) || v < 0) {
+      toast('Informe o dinheiro contado na gaveta');
+      $('#closeCounted').focus();
+      return;
+    }
+    if (!confirm('Fechar o caixa de hoje?\n\nEsperado: ' + money(c.expected) +
+                 '\nContado: ' + money(v) + '\nDiferença: ' + money(v - c.expected))) return;
+    var d = new Date();
+    var day = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    cashPost({
+      type: 'fechamento', amount: v, counted: v, expected: c.expected,
+      diff: v - c.expected, sales: c.sales, sangria: c.sangria, day: day,
+      note: $('#closeNote').value.trim()
+    }, 'Caixa de hoje fechado');
+    $('#closeCounted').value = '';
+    $('#closeNote').value = '';
+    updateCloseDiff();
+  });
+
+  $('#closeCounted').addEventListener('input', updateCloseDiff);
+
+  /* CSV do período escolhido — abre no Excel/Sheets com ponto e vírgula. */
+  function csvNum(n) {
+    return (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ',');
+  }
+
+  function csvCell(v) {
+    v = String(v == null ? '' : v);
+    return /[";\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+
+  function exportCashCsv() {
+    var from = periodStart(cashPeriod);
+    var rows = state.orders.filter(function (o) {
+      return (Number(o.createdAt) || 0) >= from && isReceived(o);
+    }).sort(function (a, b) {
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+    var lines = [['Data', 'Hora', 'Pedido', 'Canal', 'Cliente', 'Itens', 'Subtotal',
+      'Desconto', 'Entrega', 'Total', 'Pagamento', 'Recebido', 'Troco'].join(';')];
+    rows.forEach(function (o) {
+      var d = new Date((Number(o.createdAt) || 0) * 1000);
+      var items = (o.items || []).map(function (it) {
+        return (Number(it.qty) || 1) + 'x ' + (it.name || '');
+      }).join(', ');
+      lines.push([
+        pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear(),
+        pad(d.getHours()) + ':' + pad(d.getMinutes()),
+        o.num,
+        o.channel === 'pdv' ? 'Balcão' : 'App',
+        o.name || '',
+        items,
+        csvNum(o.subtotal),
+        csvNum(o.discount),
+        csvNum(o.fee),
+        csvNum(o.total),
+        PAY[o.pay] || o.pay || '',
+        csvNum(o.cashReceived),
+        csvNum(o.change)
+      ].map(csvCell).join(';'));
+    });
+    var total = rows.reduce(function (s, o) { return s + (Number(o.total) || 0); }, 0);
+    lines.push(['', '', '', '', '', '', '', '', '', '', 'Total', csvNum(total), '']
+      .map(csvCell).join(';'));
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    var d = new Date();
+    a.download = 'caixa-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+    if (!rows.length) toast('Nenhum pedido recebido nesse período');
+  }
+
+  $('#cashExport').addEventListener('click', exportCashCsv);
 
   function kpi(label, value, hint) {
     return '<div class="kpi"><span>' + label + '</span><b>' + value + '</b><small>' + hint + '</small></div>';

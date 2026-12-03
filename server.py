@@ -2545,6 +2545,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._admin_cancel(unquote(m.group(1)), self._body())
 
+        if path == '/api/admin/cash':
+            if not self._need_auth():
+                return
+            return self._cash_add(self._body())
+
         if path == '/api/push/subscribe':
             return self._app_push_subscribe()
 
@@ -2816,6 +2821,40 @@ class Handler(BaseHTTPRequestHandler):
             save(data)
             count = len(o['push_subs'])
         return self._json({'ok': True, 'count': count})
+
+    def _cash_add(self, b):
+        """Lançamentos do caixa: sangria (retirada) e fechamento do dia.
+
+        Guarda o histórico no próprio banco. O fechamento leva junto o retrato
+        do dia (esperado, contado, diferença) para a conferência depois."""
+        t = str(b.get('type') or '')
+        if t not in ('sangria', 'fechamento'):
+            return self._err(400, 'tipo inválido')
+        try:
+            amount = round(float(b.get('amount') or 0), 2)
+        except (TypeError, ValueError):
+            return self._err(400, 'valor inválido')
+        if amount < 0 or amount > 1000000:
+            return self._err(400, 'valor inválido')
+        entry = {
+            'id': uuid.uuid4().hex[:10],
+            'type': t,
+            'amount': amount,
+            'note': str(b.get('note') or '').strip()[:140],
+            'at': int(time.time()),
+        }
+        if t == 'fechamento':
+            for k in ('expected', 'counted', 'diff', 'sales', 'sangria'):
+                try:
+                    entry[k] = round(float(b.get(k) or 0), 2)
+                except (TypeError, ValueError):
+                    entry[k] = 0.0
+            day = str(b.get('day') or '')
+            entry['day'] = day if re.match(r'^\d{4}-\d{2}-\d{2}$', day) else time.strftime('%Y-%m-%d')
+        data = load()
+        data['cash'] = ([entry] + (data.get('cash') or []))[:200]
+        save(data)
+        return self._json({'ok': True, 'entry': entry})
 
     def _save_store(self, b):
         data = load()

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261203b">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261203c">
 </head>
 <body>
 
@@ -177,6 +177,9 @@
     <section class="panel" id="tab-caixa" hidden>
       <div class="sec-head">
         <div><h2>Caixa</h2><p>Faturamento dos pedidos recebidos.</p></div>
+        <div class="sec-actions">
+          <button class="btn ghost" id="cashExport" type="button">⬇ Exportar CSV</button>
+        </div>
       </div>
 
       <div class="period" id="periodChips">
@@ -203,6 +206,25 @@
       <div class="cash-card">
         <h3>Mais vendidos</h3>
         <div class="top-products" id="topProducts"></div>
+      </div>
+
+      <div class="cash-card close-card">
+        <h3>Fechamento do caixa</h3>
+        <p class="hint">Confira o dinheiro da gaveta no fim do dia. Sangrias (retiradas) entram no cálculo do esperado.</p>
+        <div class="close-summary" id="closeSummary"></div>
+        <div class="close-form">
+          <label class="field"><span>Dinheiro contado na gaveta (R$)</span>
+            <input type="number" id="closeCounted" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></label>
+          <label class="field"><span>Observação (opcional)</span>
+            <input type="text" id="closeNote" maxlength="140" placeholder="Ex.: faltou troco"></label>
+        </div>
+        <div class="close-diff" id="closeDiff">Digite o dinheiro contado para conferir.</div>
+        <div class="close-actions">
+          <button class="btn ghost" id="sangriaBtn" type="button">↘ Registrar sangria</button>
+          <button class="btn" id="closeBtn" type="button">🔒 Fechar caixa de hoje</button>
+        </div>
+        <h4 class="close-log-title">Últimos lançamentos</h4>
+        <div class="cash-log" id="cashLog"></div>
       </div>
     </section>
 
@@ -601,7 +623,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261203b"></script>
+<script src="/painel/painel.js?v=20261203c"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>
