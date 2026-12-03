@@ -986,6 +986,17 @@
     $('#sumFee').textContent = brl(feeNow()) +
       (feeTag() ? ' · ' + feeTag() : '');
     $('#sumTotal').textContent = brl(totalValue());
+
+    /* pedido mínimo do painel (só itens, sem a entrega) */
+    var min = Number(STORE.minOrder) || 0;
+    var missing = min - sub;
+    var minNote = $('#cartMinNote');
+    if (minNote) {
+      minNote.hidden = !(min > 0 && missing > 0.004);
+      minNote.textContent = 'Pedido mínimo ' + brl(min) +
+        ' (sem a entrega). Faltam ' + brl(missing) + '.';
+    }
+    $('#goCheckout').disabled = min > 0 && missing > 0.004;
   }
 
   $('#cartList').addEventListener('click', function (e) {
@@ -1035,6 +1046,11 @@
   $('#goCheckout').addEventListener('click', function () {
     if (!store.cart.length) return;
     if (!STORE.open) { toast('A loja está fechada agora 😴'); return; }
+    var min = Number(STORE.minOrder) || 0;
+    if (min > 0 && subtotal() < min - 0.004) {
+      toast('Pedido mínimo ' + brl(min) + ' (faltam ' + brl(min - subtotal()) + ')');
+      return;
+    }
     renderCheckout();
     openSheet($('#checkoutSheet'));
     coOpen = true;
@@ -1064,14 +1080,22 @@
     $('#coSummary').insertAdjacentHTML('beforeend', rows.join(''));
 
     var btn = $('#placeOrder');
-    btn.disabled = DELIVERY.tooFar;
-    btn.textContent = DELIVERY.tooFar ? 'Fora da área de entrega' : 'Confirmar pedido';
+    var min = Number(STORE.minOrder) || 0;
+    var missing = min - subtotal();
+    var belowMin = min > 0 && missing > 0.004;
+    btn.disabled = DELIVERY.tooFar || belowMin;
+    btn.textContent = DELIVERY.tooFar ? 'Fora da área de entrega'
+      : (belowMin ? 'Pedido mínimo ' + brl(min) : 'Confirmar pedido');
     var note = $('#coFeeNote');
     if (note.dataset.keep === '1') {
       /* aviso de erro do último pedido: o refresh do cardápio não apaga */
     } else if (DELIVERY.tooFar) {
       note.hidden = false;
       note.textContent = 'Esse CEP fica fora da área de entrega. Troque o endereço para continuar.';
+    } else if (belowMin) {
+      note.hidden = false;
+      note.textContent = 'Pedido mínimo ' + brl(min) +
+        ' (sem a entrega). Faltam ' + brl(missing) + ' para fechar.';
     } else {
       note.hidden = true;
       note.textContent = '';
@@ -1387,6 +1411,11 @@
   $('#placeOrder').addEventListener('click', function () {
     if (!store.cart.length || placing) return;
     if (!STORE.open) { toast('A loja está fechada agora 😴'); return; }
+    var min = Number(STORE.minOrder) || 0;
+    if (min > 0 && subtotal() < min - 0.004) {
+      toast('Pedido mínimo ' + brl(min) + ' (faltam ' + brl(min - subtotal()) + ')');
+      return;
+    }
     if (!store.addr.cep) {
       openAddressSheet(function () { renderCheckout(); openSheet($('#checkoutSheet')); });
       toast('Informe o CEP para calcular a entrega');

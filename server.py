@@ -3138,6 +3138,16 @@ class Handler(BaseHTTPRequestHandler):
         # cupom: o app mostra o desconto no carrinho, então o servidor precisa
         # aplicar o mesmo desconto (senão o total do Pix e do rastreio divergem)
         subtotal = round(total, 2)
+
+        # Pedido mínimo configurado no painel (Loja → Entrega), em R$.
+        # Vale só para pedidos do app — o PDV de balcão não tem mínimo.
+        try:
+            min_order = round(float(st.get('minOrder') or 0), 2)
+        except (TypeError, ValueError):
+            min_order = 0.0
+        if min_order > 0 and subtotal < min_order:
+            return self._err(409, 'pedido mínimo de R$ %.2f (sem contar a entrega) — faltam R$ %.2f'
+                             % (min_order, min_order - subtotal))
         coupon = str(b.get('coupon') or '').upper().strip()[:20]
         pct = 0.0
         cps = st.get('coupons')
