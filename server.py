@@ -39,6 +39,15 @@ except Exception:  # pragma: no cover
     class _WebPushException(Exception):
         pass
 
+# Fuso horário da loja: o horário de funcionamento e o "hoje" do caixa usam
+# time.localtime(), que segue o relógio do servidor. Render e Fly rodam em UTC,
+# então fixamos São Paulo aqui (o TZ do ambiente, se existir, tem prioridade).
+os.environ.setdefault('TZ', 'America/Sao_Paulo')
+try:
+    time.tzset()
+except AttributeError:      # não existe no Windows; nos servidores Linux existe
+    pass
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA_PATH = os.path.join(BASE, 'data.json')
 UPLOAD_DIR = os.path.join(BASE, 'uploads')
@@ -2572,10 +2581,19 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             num = m.group(1)
             data = load()
-            before = len(data.get('orders', []))
-            data['orders'] = [o for o in data.get('orders', []) if str(o.get('num')) != num]
-            if len(data['orders']) == before:
+            order = next((o for o in data.get('orders', []) if str(o.get('num')) == num), None)
+            if not order:
                 return self._err(404, 'pedido não encontrado')
+            data['orders'] = [o for o in data.get('orders', []) if o is not order]
+            # Pedido que ainda não foi entregue nem pago: a criação tinha
+            # reservado o estoque, então excluir devolve os itens à prateleira.
+            # Venda concluída é só limpeza de lista — o produto já saiu.
+            if not order.get('paid') and int(order.get('status') or 1) < 4:
+                prods = {p['id']: p for p in data.get('products', [])}
+                for it in order.get('items') or []:
+                    p = prods.get(it.get('pid'))
+                    if p and p.get('stock') is not None:
+                        p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
             save(data)
             # apaga também o rastreio (posição do motoboy, rota em cache)
             track = _track_all()

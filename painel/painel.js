@@ -1822,13 +1822,26 @@
     setTab(b.dataset.tab);
   });
 
+  /* A aba Loja tem formulários longos; trocar de aba não pode jogar fora o
+     que ainda não foi salvo. Marcamos "sujo" ao editar e só descartamos com
+     confirmação. Enquanto estiver sujo, não deixamos o recarregamento
+     reconstruir a aba por baixo do dono. */
+  var lojaDirty = false;
+
   function setTab(name) {
+    if (lojaDirty && name !== 'loja') {
+      if (!confirm('Você tem alterações na Loja que ainda não foram salvas.\n\nSair e descartar?')) {
+        return;
+      }
+      lojaDirty = false;
+    }
     activeTab = name;
     try { localStorage.setItem(TAB_KEY, name); } catch (e) {}
     $$('.tab').forEach(function (b) { b.classList.toggle('is-active', b.dataset.tab === name); });
     $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
     window.scrollTo(0, 0);
     if (name === 'pedidos') pollOrders();
+    else if (name === 'loja' && lojaDirty) { /* mantém as edições abertas */ }
     else loadAll();
   }
 
@@ -1852,18 +1865,32 @@
     return 0;
   }
 
+  /* Dinheiro que já entrou: Pix confirmado (app ou PDV) ou pedido do app
+     entregue com pagamento na entrega (dinheiro/cartão). Pix do balcão em
+     aberto e pedidos ainda não entregues ficam de fora do faturamento. */
+  function isReceived(o) {
+    if (o.paid) return true;
+    if (o.channel === 'pdv') return false;
+    return Number(o.status) >= 4 && o.pay !== 'pix';
+  }
+
   function renderCash() {
     var box = $('#kpis');
     if (!box) return;
 
     var from = periodStart(cashPeriod);
-    var list = state.orders.filter(function (o) {
+    var inPeriod = state.orders.filter(function (o) {
       return (Number(o.createdAt) || 0) >= from;
-    }).sort(function (a, b) { return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0); });
+    });
+    var list = inPeriod.filter(isReceived).sort(function (a, b) {
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+    var open = inPeriod.filter(function (o) { return !isReceived(o); });
+    var openRev = open.reduce(function (s, o) { return s + (Number(o.total) || 0); }, 0);
 
     var revenue = 0, fees = 0, units = 0, items = {};
     var pay = { pix: 0, card: 0, cash: 0 };
-    var pending = 0;
+    var pending = open.length;
     var balcaoRev = 0, balcaoN = 0, appRev = 0, appN = 0;
 
     list.forEach(function (o) {
@@ -1875,7 +1902,6 @@
       }
       revenue += total;
       fees += Math.max(0, total - sub);
-      if (Number(o.status) < 4) pending++;
       if (o.channel === 'pdv') { balcaoRev += total; balcaoN++; }
       else { appRev += total; appN++; }
 
@@ -1896,11 +1922,11 @@
     var sold = revenue - fees;
 
     box.innerHTML = [
-      kpi('Faturamento', money(revenue), 'total com entrega'),
+      kpi('Faturamento', money(revenue), 'dinheiro recebido'),
       kpi('Produtos', money(sold), 'só os itens'),
-      kpi('Entregas', money(fees), 'taxas cobradas'),
-      kpi('Pedidos', String(list.length), pending ? pending + ' em andamento' : 'todos entregues'),
-      kpi('Ticket médio', money(tickets), 'por pedido'),
+      kpi('Entregas', money(fees), 'taxas recebidas'),
+      kpi('Pedidos', String(list.length), pending ? pending + ' em aberto' : 'todos recebidos'),
+      kpi('Ticket médio', money(tickets), 'por pedido recebido'),
       kpi('Itens vendidos', String(units), 'unidades')
     ].join('');
 
@@ -1908,7 +1934,8 @@
     if (chBox) {
       chBox.innerHTML =
         '<span class="ch">🏪 Balcão: <b>' + money(balcaoRev) + '</b> · ' + balcaoN + ' venda(s)</span>' +
-        '<span class="ch">📱 App: <b>' + money(appRev) + '</b> · ' + appN + ' pedido(s)</span>';
+        '<span class="ch">📱 App: <b>' + money(appRev) + '</b> · ' + appN + ' pedido(s)</span>' +
+        '<span class="ch">⏳ Em aberto: <b>' + money(openRev) + '</b> · ' + pending + ' pedido(s)</span>';
     }
 
     /* por dia (ou por hora, se for hoje) */
@@ -2317,6 +2344,21 @@
 
   // ---------------------------------------------------------------- loja
 
+  /* Marca a aba como "com alterações não salvas" (ver setTab). Botões que
+     salvam/agem na hora (token do MP, teste de CEP, troca de PIN) ficam de fora. */
+  (function () {
+    var tab = $('#tab-loja');
+    ['input', 'change'].forEach(function (ev) {
+      tab.addEventListener(ev, function () { lojaDirty = true; });
+    });
+    var exempt = { saveStore: 1, testCepBtn: 1, mpSave: 1, mpClear: 1, changePin: 1 };
+    tab.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b || exempt[b.id]) return;
+      lojaDirty = true;
+    });
+  })();
+
   $('#saveStore').addEventListener('click', function () {
     var coupons = {};
     $$('#couponList .coupon-row').forEach(function (row) {
@@ -2368,6 +2410,7 @@
     btn.disabled = true;
     api('/api/admin/store', { method: 'PUT', body: body }).then(function (d) {
       state.store = d.store;
+      lojaDirty = false;
       renderBrand();
       renderStore();
       toast('Loja atualizada');
