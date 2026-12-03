@@ -690,6 +690,45 @@ def sizes_cfg(st, raw=None):
     return out
 
 
+def _find_opt(options, key):
+    """Acha um tamanho/adicional pelo id ou pelo nome, sem diferenciar caixa."""
+    k = str(key or '').strip().lower()
+    if not k:
+        return None
+    for o in options:
+        if str(o.get('id') or '').lower() == k or str(o.get('label') or '').strip().lower() == k:
+            return o
+    return None
+
+
+def item_price(p, st, size, extras):
+    """Preço unitário calculado SEMPRE no servidor — o valor enviado pelo cliente é ignorado.
+
+    Retorna (preço, tamanho_escolhido|None, adicionais_escolhidos).
+    Só aceita tamanhos/adicionais permitidos para o produto; o resto é descartado.
+    """
+    base = float(p.get('price') or 0)
+    ps, pe = p.get('sizes'), p.get('extras')
+    all_sizes = sizes_cfg(st)
+    all_extras = extras_cfg(st)
+    allowed_sizes = all_sizes if not isinstance(ps, list) else [s for s in all_sizes if s['id'] in ps]
+    allowed_extras = all_extras if not isinstance(pe, list) else [e for e in all_extras if e['id'] in pe]
+
+    chosen = _find_opt(allowed_sizes, size)
+    price = base + (float(chosen.get('extra') or 0) if chosen else 0.0)
+
+    picked, seen = [], set()
+    if isinstance(extras, list):
+        for x in extras[:12]:
+            e = _find_opt(allowed_extras, x)
+            if e and e['id'] not in seen:
+                seen.add(e['id'])
+                picked.append(e)
+                price += float(e.get('price') or 0)
+
+    return round(max(0.0, price), 2), chosen, picked
+
+
 def popular_cfg(st):
     """Ids fixados no painel para o bloco “Mais pedidos”, na ordem escolhida."""
     src = st.get('popular') if isinstance(st, dict) else None
@@ -2901,16 +2940,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(409, 'produto indisponível: %s' % pid)
             try:
                 qty = max(1, min(50, int(it.get('qty') or 1)))
-                unit = max(0.0, float(it.get('unit') or p['price']))
             except (TypeError, ValueError):
                 return self._err(400, 'item inválido')
+            unit, sz, exs = item_price(p, st, it.get('size'), it.get('extras'))
             stock = p.get('stock')
             if stock is not None and stock < qty:
                 return self._err(409, 'sem estoque: %s' % p['name'])
             total += unit * qty
             clean.append({'pid': pid, 'name': p['name'], 'img': p.get('img', ''),
-                          'qty': qty, 'unit': round(unit, 2),
-                          'size': it.get('size'), 'extras': it.get('extras') or [],
+                          'qty': qty, 'unit': unit,
+                          'size': sz['label'] if sz and float(sz.get('extra') or 0) > 0 else None,
+                          'extras': [e['label'] for e in exs],
                           'note': str(it.get('note') or '')[:200]})
 
         for it in clean:
@@ -3079,21 +3119,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(409, 'produto indisponível: %s' % pid)
             try:
                 qty = max(1, min(50, int(it.get('qty') or 1)))
-                unit = it.get('unit')
-                unit = max(0.0, float(p['price'] if unit is None else unit))
             except (TypeError, ValueError):
                 return self._err(400, 'item inválido')
+            unit, sz, exs = item_price(p, data['store'], it.get('size'), it.get('extras'))
             stock = p.get('stock')
             if stock is not None and stock < qty:
                 return self._err(409, 'sem estoque: %s' % p['name'])
-            ex = it.get('extras') or []
-            if not isinstance(ex, list):
-                ex = []
             subtotal += unit * qty
             clean.append({'pid': pid, 'name': p['name'], 'img': p.get('img', ''),
-                          'qty': qty, 'unit': round(unit, 2),
-                          'size': it.get('size'),
-                          'extras': [str(x)[:40] for x in ex][:10],
+                          'qty': qty, 'unit': unit,
+                          'size': sz['label'] if sz else None,
+                          'extras': [e['label'] for e in exs],
                           'note': str(it.get('note') or '')[:200]})
 
         try:
