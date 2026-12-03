@@ -2367,20 +2367,28 @@ class Handler(BaseHTTPRequestHandler):
         return self._err(404, 'rota não encontrada')
 
     def _static(self, path):
-        rel = unquote(path).lstrip('/')
+        rel = unquote(path).replace('\\', '/').lstrip('/')
 
-        if not rel or rel.split('/')[0] in PUBLIC_FILES_DENY or rel.endswith('.tmp'):
-            return self._err(403, 'acesso negado')
-        if rel.endswith('.py') or rel.startswith('.'):
+        if not rel or '\x00' in rel:
             return self._err(403, 'acesso negado')
 
-        full = os.path.normpath(os.path.join(BASE, rel))
-        if not (full == BASE or full.startswith(BASE + os.sep)):
+        # resolve o caminho ANTES de decidir o que pode sair: "img/../data.json"
+        # continua dentro da pasta e enganava a checagem do primeiro segmento.
+        base_real = os.path.realpath(BASE)
+        full = os.path.realpath(os.path.join(BASE, rel))
+        if not (full == base_real or full.startswith(base_real + os.sep)):
+            return self._err(403, 'acesso negado')
+
+        rel_norm = os.path.relpath(full, base_real).replace(os.sep, '/')
+        segs = rel_norm.split('/')
+        if (any(s in PUBLIC_FILES_DENY for s in segs)
+                or any(s.startswith('.') for s in segs)
+                or rel_norm.endswith(('.py', '.tmp'))):
             return self._err(403, 'acesso negado')
 
         # fotos novas enviadas pelo painel ficam no Postgres (hospedagem)
-        if DB_MODE and rel.startswith('uploads/'):
-            got = db_get_upload(rel.split('/', 1)[1])
+        if DB_MODE and rel_norm.startswith('uploads/'):
+            got = db_get_upload(rel_norm.split('/', 1)[1])
             if got:
                 mime, body = got
                 self.send_response(200)
