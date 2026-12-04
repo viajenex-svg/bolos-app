@@ -2095,6 +2095,8 @@ def _wa_settings(data=None):
         'welcome': wa.get('welcome', True) is not False,
         'welcomeText': text,
         'welcomeLink': str(wa.get('welcomeLink') or ''),
+        'aiEnabled': wa.get('aiEnabled', True) is not False,
+        'aiPersona': str(wa.get('aiPersona') or '')[:2000],
     }
 
 
@@ -2114,6 +2116,7 @@ def _wa_push_cfg():
         'typing': s['typing'],
         'welcome': {'enabled': s['welcome'], 'text': s['welcomeText'],
                     'link': s['welcomeLink']},
+        'ai': {'enabled': s['aiEnabled'], 'persona': s['aiPersona']},
         'known': known[-500:]}, timeout=10)
     return code == 200
 
@@ -3343,9 +3346,11 @@ class Handler(BaseHTTPRequestHandler):
     def _save_wa_config(self, b):
         data = load()
         wa = dict(data.get('wa') or {})
-        for k in ('notify', 'typing', 'welcome'):
+        for k in ('notify', 'typing', 'welcome', 'aiEnabled'):
             if k in b:
                 wa[k] = b[k] is not False
+        if 'aiPersona' in b:
+            wa['aiPersona'] = str(b.get('aiPersona') or '')[:2000]
         if 'welcomeText' in b:
             wa['welcomeText'] = str(b.get('welcomeText') or '')[:2000]
         if 'welcomeLink' in b:

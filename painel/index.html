@@ -542,6 +542,7 @@
             <label class="check"><input id="waCfgNotify" type="checkbox"> <span>Avisar o cliente a cada etapa do pedido (a caminho / entregue)</span></label>
             <label class="check"><input id="waCfgTyping" type="checkbox"> <span>Mostrar “digitando…” antes de enviar cada mensagem</span></label>
             <label class="check"><input id="waCfgWelcome" type="checkbox"> <span>Boas-vindas quando o cliente falar pela primeira vez</span></label>
+            <label class="check"><input id="waCfgAi" type="checkbox"> <span>IA responde os clientes (preços, cardápio, horários, link do site)</span></label>
           </div>
 
           <div class="fields" style="margin-top:14px">
@@ -551,6 +552,12 @@
               <input id="waCfgLink" type="url" maxlength="300" placeholder="https://..."></label>
           </div>
           <p class="fee-hint">Use <b>{nome}</b> para o nome do cliente e <b>{link}</b> para o link do app. Se o texto não tiver <b>{link}</b>, o link vai numa linha embaixo.</p>
+
+          <div class="fields" style="margin-top:14px">
+            <label class="field"><span>Instruções extras da IA (opcional)</span>
+              <textarea id="waCfgAiPersona" rows="3" maxlength="2000" placeholder="Ex.: chame a pessoa pelo nome, ofereça o bolo do dia, fale de um jeito bem carinhoso..."></textarea></label>
+          </div>
+          <p class="fee-hint">A IA responde só com os dados reais do app (cardápio, preços, frete, horários e link). Assunto fora disso — reclamação, pedido especial, troca — ela avisa que a responsável vai chamar. Quando <b>você</b> responder na mão, ela fica calada por 30 minutos naquela conversa.</p>
 
           <div class="save-bar" style="position:static;margin-top:14px">
             <button class="btn solid small" id="waCfgSave" type="button">Salvar funções</button>
