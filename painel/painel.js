@@ -2102,7 +2102,9 @@
     var on = $('#waCfgWelcome').checked;
     $('#waCfgText').disabled = !on;
     $('#waCfgLink').disabled = !on;
-    $('#waCfgAiPersona').disabled = !$('#waCfgAi').checked;
+    var ai = $('#waCfgAi').checked;
+    $('#waCfgAiPersona').disabled = !ai;
+    $('#waCfgAiOrders').disabled = !ai;
   }
 
   function waLoadCfg() {
@@ -2113,6 +2115,7 @@
       $('#waCfgTyping').checked = c.typing !== false;
       $('#waCfgWelcome').checked = c.welcome !== false;
       $('#waCfgAi').checked = c.aiEnabled !== false;
+      $('#waCfgAiOrders').checked = c.aiOrders !== false;
       $('#waCfgAiPersona').value = c.aiPersona || '';
       $('#waCfgText').value = c.welcomeText || '';
       if (!$('#waCfgLink').value) $('#waCfgLink').value = c.welcomeLink || location.origin;
@@ -2122,6 +2125,7 @@
 
   $('#waCfgWelcome').addEventListener('change', waCfgFieldsOn);
   $('#waCfgAi').addEventListener('change', waCfgFieldsOn);
+  $('#waCfgAiOrders').addEventListener('change', waCfgFieldsOn);
 
   $('#waCfgSave').addEventListener('click', function () {
     var out = $('#waCfgOut');
@@ -2138,6 +2142,7 @@
         welcomeText: $('#waCfgText').value,
         welcomeLink: $('#waCfgLink').value,
         aiEnabled: $('#waCfgAi').checked,
+        aiOrders: $('#waCfgAiOrders').checked,
         aiPersona: $('#waCfgAiPersona').value
       }
     }).then(function (c) {
