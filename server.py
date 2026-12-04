@@ -1999,41 +1999,46 @@ def _push_notify(data, order, status):
 # Aviso pelo WhatsApp do cliente via ponte bolos-wa (Baileys, número da loja).
 # Sem WA_SERVICE_URL/WA_TOKEN nada acontece — o app segue funcionando igual.
 
-def _wa_text(order, status):
-    """Mesmo texto do botão manual do painel (painel.js)."""
+def _wa_texts(order, status):
+    """Textos do aviso (um por mensagem). Status 4 manda também o agradecimento."""
     first = str(order.get('name') or '').strip().split(' ')[0]
     num = str(order.get('num') or '')
     pickup = order.get('mode') == 'pickup'
+    hi = 'Olá' + (' ' + first if first else '') + '! '
     if status == 3:
         tail = ' está pronto para retirada 🏪' if pickup else ' saiu para entrega 🛵 Já está a caminho.'
-    elif status == 4:
+        return [hi + 'Seu pedido #' + num + tail]
+    if status == 4:
         tail = ' foi retirado. Obrigado!' if pickup else ' foi entregue. Bom apetite!'
-    elif status == 10:
-        tail = ' foi cancelado. Fale com a loja se precisar.'
-    else:
-        return ''
-    return 'Olá' + (' ' + first if first else '') + '! Seu pedido #' + num + tail
+        thanks = 'Muito obrigado pela preferência' + (', ' + first if first else '') + '! Volte sempre 💛'
+        return [hi + 'Seu pedido #' + num + tail, thanks]
+    if status == 10:
+        return [hi + 'Seu pedido #' + num + ' foi cancelado. Fale com a loja se precisar.']
+    return []
 
 
 def _wa_notify(order, status):
-    """Posta o aviso para a ponte em thread daemon; falha só vira log."""
+    """Posta os avisos para a ponte em thread daemon; falha só vira log."""
     if not WA_URL or not WA_TOKEN or status not in WA_STATUSES:
         return
     phone = str(order.get('phone') or '').replace(' ', '')
-    text = _wa_text(order, status)
-    if not phone or not text or not order.get('num'):
+    texts = _wa_texts(order, status)
+    if not phone or not texts or not order.get('num'):
         return
 
     def run():
-        payload = {'phone': phone, 'text': text,
-                   'num': str(order.get('num')), 'status': status}
-        req = urllib.request.Request(
-            WA_URL + '/send', data=json.dumps(payload).encode('utf-8'),
-            headers={'Content-Type': 'application/json', 'X-Wa-Token': WA_TOKEN})
-        try:
-            urllib.request.urlopen(req, timeout=10).read()
-        except Exception as e:      # ponte fora do ar não afeta o pedido
-            print('  wa: aviso do pedido %s não saiu: %s' % (payload['num'], e), flush=True)
+        for i, text in enumerate(texts):
+            # chave de dedupe da ponte é "num:status" — a 2ª mensagem usa "4b"
+            payload = {'phone': phone, 'text': text, 'num': str(order.get('num')),
+                       'status': status if i == 0 else str(status) + 'b'}
+            req = urllib.request.Request(
+                WA_URL + '/send', data=json.dumps(payload).encode('utf-8'),
+                headers={'Content-Type': 'application/json', 'X-Wa-Token': WA_TOKEN})
+            try:
+                urllib.request.urlopen(req, timeout=10).read()
+            except Exception as e:      # ponte fora do ar não afeta o pedido
+                print('  wa: aviso do pedido %s não saiu: %s' % (payload['num'], e), flush=True)
+            time.sleep(1.5)             # pequena pausa entre as duas mensagens
 
     threading.Thread(target=run, daemon=True).start()
 
