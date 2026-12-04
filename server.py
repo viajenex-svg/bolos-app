@@ -1504,6 +1504,7 @@ def public_order(o):
            'coupon': o.get('coupon') or '', 'fee': o.get('fee'),
            'total': o.get('total'), 'name': o.get('name'), 'addr': o.get('addr'),
            'pay': o.get('pay'), 'paid': bool(o.get('paid')),
+           'cashReceived': o.get('cashReceived') or 0, 'change': o.get('change') or 0,
            'mode': 'pickup' if o.get('mode') == 'pickup' else 'delivery',
            'scheduled': o.get('scheduled') or ''}
     pix = o.get('pix')
@@ -1672,7 +1673,8 @@ def pix_sweep(data, force=False):
                 p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
         stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
                                       'fee', 'total', 'pay', 'token', 'pix', 'name',
-                                      'phone', 'addr', 'cep', 'time', 'createdAt')}
+                                      'phone', 'addr', 'cep', 'time', 'createdAt',
+                                      'cashReceived', 'change')}
         stub['cancelledAt'] = int(now)
         stub['cancelReason'] = 'pix-expired'
         data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
@@ -2608,6 +2610,7 @@ class Handler(BaseHTTPRequestHandler):
             oview = public_order(o)
             oview.update({
                 'phone': o.get('phone'), 'pay': o.get('pay'),
+                'cashReceived': o.get('cashReceived') or 0, 'change': o.get('change') or 0,
                 'store': str((data.get('store') or {}).get('name') or '')[:80],
                 'items': [{'name': it.get('name'), 'qty': it.get('qty')}
                           for it in (o.get('items') or [])],
@@ -3604,6 +3607,18 @@ class Handler(BaseHTTPRequestHandler):
                 if str(o.get('num', '')).isdigit()]
         num = (max(nums) + 1) if nums else 1001
 
+        pay_val = str(b.get('pay') or 'pix')[:20]
+        try:
+            cash_received = round(float(b.get('cashReceived') or 0), 2)
+        except (TypeError, ValueError):
+            cash_received = 0.0
+        if not (0 < cash_received <= 10000):
+            cash_received = 0.0
+        order_total = round(max(0.0, subtotal - discount) + fee, 2)
+        if pay_val == 'cash' and cash_received and cash_received < order_total:
+            return self._err(409, 'o troco para R$ %.2f é menor que o total R$ %.2f'
+                             % (cash_received, order_total))
+
         order = {
             'num': str(num),
             'items': clean,
@@ -3611,8 +3626,11 @@ class Handler(BaseHTTPRequestHandler):
             'discount': discount,
             'coupon': coupon if discount > 0 else '',
             'fee': round(fee, 2),
-            'total': round(max(0.0, subtotal - discount) + fee, 2),
-            'pay': str(b.get('pay') or 'pix')[:20],
+            'total': order_total,
+            'pay': pay_val,
+            'cashReceived': cash_received if pay_val == 'cash' else 0,
+            'change': round(cash_received - order_total, 2)
+                      if pay_val == 'cash' and cash_received else 0.0,
             'name': str(b.get('name') or '')[:60],
             'phone': re.sub(r'\D', '', str(b.get('phone') or ''))[:13],
             'token': uuid.uuid4().hex[:16],
@@ -3633,6 +3651,11 @@ class Handler(BaseHTTPRequestHandler):
         }
         if scheduled:
             order['scheduled'] = scheduled
+        if mode != 'pickup' and cep and not str(b.get('addr') or '').strip():
+            _a = (resolve_cep(cep).get('addr') or {})
+            if _a.get('street'):
+                order['addr'] = ', '.join(x for x in (_a['street'], _a.get('district'),
+                                                      _a.get('city')) if x)[:200]
 
         # Pix automático: cobra na conta do Mercado Pago configurada no painel.
         # Se o MP falhar, o pedido é criado do mesmo jeito (pix fica de fora).
@@ -3676,7 +3699,8 @@ class Handler(BaseHTTPRequestHandler):
         # encontra o pedido e o devolve em vez de perder o pagamento
         stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
                                       'fee', 'total', 'pay', 'token', 'pix', 'name',
-                                      'phone', 'addr', 'cep', 'time', 'createdAt')}
+                                      'phone', 'addr', 'cep', 'time', 'createdAt',
+                                      'cashReceived', 'change')}
         stub['cancelledAt'] = int(time.time())
         data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
         data['orders'] = [x for x in data['orders'] if x is not o]
@@ -3712,7 +3736,8 @@ class Handler(BaseHTTPRequestHandler):
         # webhook do Pix encontrar o pedido se o pagamento chegar atrasado
         stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
                                       'fee', 'total', 'pay', 'token', 'pix', 'name',
-                                      'phone', 'addr', 'cep', 'time', 'createdAt', 'paid')}
+                                      'phone', 'addr', 'cep', 'time', 'createdAt', 'paid',
+                                      'cashReceived', 'change')}
         stub['cancelledAt'] = int(time.time())
         stub['cancelReason'] = 'store'
         stub['cancelNote'] = reason

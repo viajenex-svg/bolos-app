@@ -123,7 +123,8 @@
     if (nm) $('brandName').textContent = nm;
     $('cName').textContent = o.name || 'Cliente';
     $('cAddr').textContent = o.addr || 'Endereço não informado';
-    $('cPay').textContent = PAY_TEXT[o.pay] || o.pay || '—';
+    $('cPay').textContent = (PAY_TEXT[o.pay] || o.pay || '—') +
+      (o.pay === 'cash' && Number(o.cashReceived) > 0 ? ' · leva troco para ' + brl(o.cashReceived) : '');
     $('cTotal').textContent = brl(o.total);
 
     var tel = onlyDigits(o.phone);

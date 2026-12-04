@@ -671,6 +671,8 @@
                : '<span>' + (o.mode === 'pickup' ? '🏪 Retirada · ' : '📍 ') + esc(o.addr || '—') + '</span>') +
         (tel ? '<span>📞 ' + esc(tel) + '</span>' : '') +
         '<span>💳 ' + esc(PAY[o.pay] || o.pay || '—') + '</span>' +
+        (o.pay === 'cash' && Number(o.cashReceived) > 0
+          ? '<span>💵 Troco p/ ' + money(o.cashReceived) + '</span>' : '') +
         (o.paid ? '<span class="paid-tag">Pix pago ✅</span>'
                 : (o.pix ? '<span class="pix-tag">Pix pendente</span>' : '')) +
         '</div>' +
