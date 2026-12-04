@@ -3029,6 +3029,27 @@
     refreshMenu();
   }
 
+  /* link de acompanhamento enviado pelo WhatsApp (?pedido=N&t=TOKEN):
+     busca o pedido no servidor, guarda no aparelho e abre o rastreio */
+  function importOrderLink(num, token) {
+    fetch('api/order/' + encodeURIComponent(num) + '?t=' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var o = d && d.order;
+        if (!o) { toast('Não encontrei o pedido #' + num); return; }
+        if (o.cancelled) { toast('O pedido #' + num + ' foi cancelado'); return; }
+        if (orderByNum(o.num)) { showTrack(o.num); return; }
+        o.token = token;
+        store.orders.unshift(o);
+        save();
+        renderBadge();
+        showTrack(o.num);
+        startOrderPoll(o.num);
+        try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      })
+      .catch(function () { toast('Sem conexão — tente abrir o link de novo'); });
+  }
+
   /* ---------------- boot ---------------- */
 
   /* ?reset=1 limpa o nome salvo — só para testar a tela de boas-vindas */
@@ -3052,9 +3073,18 @@
 
   /* recarregou a página: volta para a tela em que o cliente estava */
   (function restoreNav() {
-    /* link da notificação: ?pedido=<num> abre direto o acompanhamento */
-    var pushNum = null;
-    try { pushNum = new URLSearchParams(location.search).get('pedido'); } catch (e) {}
+    /* link da notificação: ?pedido=<num> abre direto o acompanhamento;
+       link do WhatsApp (?pedido=N&t=TOKEN) importa o pedido no aparelho */
+    var pushNum = null, pushTok = '';
+    try {
+      var qs = new URLSearchParams(location.search);
+      pushNum = qs.get('pedido');
+      pushTok = qs.get('t') || '';
+    } catch (e) {}
+    if (pushNum && pushTok && !orderByNum(pushNum)) {
+      importOrderLink(pushNum, pushTok);
+      return;
+    }
     if (pushNum && orderByNum(pushNum)) {
       showTrack(pushNum);
       try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}

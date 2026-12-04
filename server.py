@@ -1506,7 +1506,12 @@ def public_order(o):
            'pay': o.get('pay'), 'paid': bool(o.get('paid')),
            'cashReceived': o.get('cashReceived') or 0, 'change': o.get('change') or 0,
            'mode': 'pickup' if o.get('mode') == 'pickup' else 'delivery',
-           'scheduled': o.get('scheduled') or ''}
+           'scheduled': o.get('scheduled') or '',
+           'items': [{'name': x.get('name'), 'qty': x.get('qty'),
+                      'unit': x.get('unit'), 'size': x.get('size'),
+                      'extras': x.get('extras') or [],
+                      'note': x.get('note') or ''}
+                     for x in (o.get('items') or [])]}
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
@@ -2555,6 +2560,41 @@ class Handler(BaseHTTPRequestHandler):
             st = data['store']
             return self._json({'ok': True, 'sched': sched_cfg(st),
                                'days': sched_days(data, st)})
+
+        if path == '/api/wa/order-status':
+            # só a ponte do WhatsApp usa (segredo compartilhado WA_TOKEN)
+            given = str(self.headers.get('X-Wa-Token') or '')
+            if not WA_TOKEN or not hmac.compare_digest(given, WA_TOKEN):
+                return self._err(401, 'não autorizado')
+            ph = re.sub(r'\D', '', str((query.get('phone') or [''])[0]))
+            if len(ph) < 8:
+                return self._json({'ok': True, 'orders': []})
+
+            def _same(digits):
+                d = re.sub(r'\D', '', str(digits or ''))
+                return bool(d) and d[-8:] == ph[-8:]
+
+            found = []
+            for o in data.get('orders', []):
+                if _same(o.get('phone')):
+                    po = public_order(o)
+                    po['token'] = o.get('token') or ''
+                    found.append(po)
+                    if len(found) >= 3:
+                        break
+            if not found:
+                for c in (data.get('cancelled_orders') or [])[:50]:
+                    if _same(c.get('phone')) and \
+                            int(time.time()) - int(c.get('cancelledAt') or 0) < 48 * 3600:
+                        found.append({'num': c.get('num'), 'status': 0,
+                                      'cancelled': True,
+                                      'cancelReason': c.get('cancelReason') or 'customer',
+                                      'total': c.get('total'), 'time': c.get('time'),
+                                      'createdAt': c.get('createdAt'),
+                                      'mode': 'pickup' if c.get('mode') == 'pickup' else 'delivery',
+                                      'paid': bool(c.get('paid'))})
+                        break
+            return self._json({'ok': True, 'orders': found})
 
         m = re.match(r'^/api/order/([^/]+)$', path)
         if m:
