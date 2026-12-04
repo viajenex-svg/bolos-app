@@ -2611,15 +2611,17 @@ class Handler(BaseHTTPRequestHandler):
             for o in data.get('orders', []):
                 if not _cust_same(o.get('phone')):
                     continue
-                if o.get('mode') == 'pickup' or not (o.get('addr') or '').strip():
-                    continue
-                cust = {'name': str(o.get('name') or '')[:60],
-                        'phone': re.sub(r'\D', '', str(o.get('phone') or '')),
-                        'addr': str(o.get('addr') or '')[:200],
-                        'cep': re.sub(r'\D', '', str(o.get('cep') or ''))[:8],
-                        'num': o.get('num'), 'time': o.get('time'),
-                        'createdAt': o.get('createdAt')}
-                break
+                rec = {'name': str(o.get('name') or '')[:60],
+                       'num': o.get('num'), 'time': o.get('time'),
+                       'createdAt': o.get('createdAt')}
+                if o.get('mode') != 'pickup' and (o.get('addr') or '').strip():
+                    rec.update({'phone': re.sub(r'\D', '', str(o.get('phone') or '')),
+                                'addr': str(o.get('addr') or '')[:200],
+                                'cep': re.sub(r'\D', '', str(o.get('cep') or ''))[:8]})
+                    cust = rec
+                    break
+                if cust is None:
+                    cust = rec
             return self._json({'ok': True, 'customer': cust})
 
         m = re.match(r'^/api/order/([^/]+)$', path)
