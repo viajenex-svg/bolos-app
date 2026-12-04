@@ -549,6 +549,16 @@
             <label class="check"><input id="waCfgWelcome" type="checkbox"> <span>Boas-vindas quando o cliente falar pela primeira vez</span></label>
             <label class="check"><input id="waCfgAi" type="checkbox"> <span>IA responde os clientes (preços, cardápio, horários, link do site)</span></label>
             <label class="check" style="margin-left:26px"><input id="waCfgAiOrders" type="checkbox"> <span>IA fecha pedidos pelo chat e envia o Pix</span></label>
+            <label class="check" style="margin-left:26px"><input id="waCfgAiVoice" type="checkbox"> <span>IA responde por áudio (voz neural) quando o cliente mandar áudio</span></label>
+            <div id="waCfgVoiceOpts" style="display:none;margin-left:26px">
+              <label class="check"><input id="waCfgAiVoiceAlways" type="checkbox"> <span>Responder por áudio sempre (não só quando o cliente mandar áudio)</span></label>
+              <label class="field" style="margin-top:8px"><span>Voz</span>
+                <select id="waCfgAiVoiceName">
+                  <option value="pt-BR-FranciscaNeural">Francisca — feminina, calorosa</option>
+                  <option value="pt-BR-ThalitaMultilingualNeural">Thalita — feminina, mais natural</option>
+                  <option value="pt-BR-AntonioNeural">Antônio — masculina</option>
+                </select></label>
+            </div>
           </div>
 
           <div class="fields" style="margin-top:14px">
@@ -565,10 +575,12 @@
             <label class="field"><span>Instruções extras da IA (opcional)</span>
               <textarea id="waCfgAiPersona" rows="3" maxlength="2000" placeholder="Ex.: chame a pessoa pelo nome, ofereça o bolo do dia, fale de um jeito bem carinhoso..."></textarea></label>
           </div>
+          <p class="fee-hint">Com o <b>áudio</b> ligado, a IA responde em mensagem de voz quando o cliente falar por áudio (ou sempre, se marcar). Pix, links e cardápio completo continuam saindo por escrito, para poderem ser copiados. Use <b>Testar voz</b> para ouvir como fica: o áudio chega no WhatsApp da própria loja. A voz é gratuita (vozes neurais do Microsoft Edge) e roda no servidor da ponte.</p>
           <p class="fee-hint">A IA responde só com os dados reais do app (cardápio, preços, frete, horários e link). Assunto fora disso — reclamação, pedido especial, troca — ela avisa que a responsável vai chamar. Quando <b>você</b> responder na mão, ela fica calada por 30 minutos naquela conversa. Com “fecha pedidos”, ela anota o pedido, manda o resumo, cria o pedido aqui no painel, envia o Pix e agradece sozinha quando o pagamento cair. Ela nunca pede dados de cartão.</p>
 
           <div class="save-bar" style="position:static;margin-top:14px">
             <button class="btn solid small" id="waCfgSave" type="button">Salvar funções</button>
+            <button class="btn ghost small" id="waVoiceTestBtn" type="button">Testar voz</button>
             <button class="btn ghost small" id="waResumeBtn" type="button">Reativar a IA agora</button>
           </div>
           <p class="fee-hint" id="waCfgOut" hidden></p>

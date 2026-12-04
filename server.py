@@ -2088,6 +2088,19 @@ def _wa_status():
 WA_WELCOME_DEFAULT = ('Olá{nome}! 👋 Aqui é a {loja}.\n'
                       'Faça seu pedido pelo nosso site: {link}')
 
+# vozes neurais do edge-tts (grátis) disponíveis para a IA responder por áudio
+WA_VOICES = {
+    'pt-BR-FranciscaNeural': 'Francisca — feminina, calorosa',
+    'pt-BR-ThalitaMultilingualNeural': 'Thalita — feminina, mais natural',
+    'pt-BR-AntonioNeural': 'Antônio — masculina',
+}
+WA_VOICE_DEFAULT = 'pt-BR-FranciscaNeural'
+
+
+def _wa_voice_name(raw):
+    v = str(raw or '').strip()
+    return v if v in WA_VOICES else WA_VOICE_DEFAULT
+
 
 def _wa_settings(data=None):
     """Ajustes do WhatsApp definidos no painel (padrões quando ainda não há)."""
@@ -2106,6 +2119,10 @@ def _wa_settings(data=None):
         'aiPersona': str(wa.get('aiPersona') or '')[:2000],
         'aiName': str(wa.get('aiName') or '')[:40],
         'aiOrders': wa.get('aiOrders', True) is not False,
+        'aiVoice': wa.get('aiVoice', False) is not False,
+        'aiVoiceAlways': wa.get('aiVoiceAlways', False) is not False,
+        'aiVoiceName': _wa_voice_name(wa.get('aiVoiceName')),
+        'voiceOptions': WA_VOICES,
     }
 
 
@@ -2126,7 +2143,9 @@ def _wa_push_cfg():
         'welcome': {'enabled': s['welcome'], 'text': s['welcomeText'],
                     'link': s['welcomeLink']},
         'ai': {'enabled': s['aiEnabled'], 'persona': s['aiPersona'],
-               'name': s['aiName'], 'orders': s['aiOrders']},
+               'name': s['aiName'], 'orders': s['aiOrders'],
+               'voice': s['aiVoice'], 'voiceAlways': s['aiVoiceAlways'],
+               'voiceName': s['aiVoiceName']},
         'known': known[-500:]}, timeout=10)
     return code == 200
 
@@ -2954,6 +2973,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({'ok': True, 'phone': phone})
             return self._json({'error': out.get('error') or 'mensagem não saiu'}, 502)
 
+        if path == '/api/admin/wa/test-voice':
+            if not self._need_auth():
+                return
+            if not WA_URL or not WA_TOKEN:
+                return self._err(400, 'ponte do WhatsApp não configurada')
+            st = _wa_status()
+            user = re.sub(r'[^\d]', '', str(st.get('user') or '').split('@')[0].split(':')[0])
+            store_wa = re.sub(r'\D', '', str((load().get('store') or {}).get('whatsapp') or ''))
+            phone = user or store_wa
+            if not phone:
+                return self._err(400, 'sem número para o teste')
+            code, raw = _wa_http('POST', '/test-voice', {
+                'phone': phone,
+                'text': 'Oi! Sou a IA da %s. Quando você mandar áudio, eu respondo '
+                        'por áudio também. 😊' % str((load().get('store') or {}).get('name') or 'loja')},
+                timeout=45)
+            try:
+                out = json.loads(raw.decode('utf-8'))
+            except Exception:
+                out = {}
+            if code == 200 and out.get('ok'):
+                return self._json({'ok': True, 'phone': phone, 'voice': out.get('voice')})
+            return self._json({'error': out.get('error') or 'áudio não saiu'}, 502)
+
         if path == '/api/admin/wa/resume':
             if not self._need_auth():
                 return
@@ -3439,9 +3482,12 @@ class Handler(BaseHTTPRequestHandler):
     def _save_wa_config(self, b):
         data = load()
         wa = dict(data.get('wa') or {})
-        for k in ('notify', 'typing', 'welcome', 'aiEnabled', 'aiOrders'):
+        for k in ('notify', 'typing', 'welcome', 'aiEnabled', 'aiOrders',
+                  'aiVoice', 'aiVoiceAlways'):
             if k in b:
                 wa[k] = b[k] is not False
+        if 'aiVoiceName' in b:
+            wa['aiVoiceName'] = _wa_voice_name(b.get('aiVoiceName'))
         if 'aiPersona' in b:
             wa['aiPersona'] = str(b.get('aiPersona') or '')[:2000]
         if 'aiName' in b:

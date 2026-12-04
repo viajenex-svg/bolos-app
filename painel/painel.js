@@ -2110,6 +2110,11 @@
     $('#waCfgAiPersona').disabled = !ai;
     $('#waCfgAiName').disabled = !ai;
     $('#waCfgAiOrders').disabled = !ai;
+    var voice = ai && $('#waCfgAiVoice').checked;
+    $('#waCfgAiVoice').disabled = !ai;
+    $('#waCfgVoiceOpts').style.display = voice ? '' : 'none';
+    $('#waCfgAiVoiceAlways').disabled = !voice;
+    $('#waCfgAiVoiceName').disabled = !voice;
   }
 
   function waLoadCfg() {
@@ -2123,6 +2128,19 @@
       $('#waCfgAiOrders').checked = c.aiOrders !== false;
       $('#waCfgAiPersona').value = c.aiPersona || '';
       $('#waCfgAiName').value = c.aiName || '';
+      if (c.voiceOptions) {
+        var sel = $('#waCfgAiVoiceName');
+        sel.innerHTML = '';
+        Object.keys(c.voiceOptions).forEach(function (v) {
+          var o = document.createElement('option');
+          o.value = v;
+          o.textContent = c.voiceOptions[v];
+          sel.appendChild(o);
+        });
+      }
+      $('#waCfgAiVoiceName').value = c.aiVoiceName || 'pt-BR-FranciscaNeural';
+      $('#waCfgAiVoice').checked = !!c.aiVoice;
+      $('#waCfgAiVoiceAlways').checked = !!c.aiVoiceAlways;
       $('#waCfgText').value = c.welcomeText || '';
       if (!$('#waCfgLink').value) $('#waCfgLink').value = c.welcomeLink || location.origin;
       waCfgFieldsOn();
@@ -2132,6 +2150,7 @@
   $('#waCfgWelcome').addEventListener('change', waCfgFieldsOn);
   $('#waCfgAi').addEventListener('change', waCfgFieldsOn);
   $('#waCfgAiOrders').addEventListener('change', waCfgFieldsOn);
+  $('#waCfgAiVoice').addEventListener('change', waCfgFieldsOn);
 
   $('#waCfgSave').addEventListener('click', function () {
     var out = $('#waCfgOut');
@@ -2150,7 +2169,10 @@
         aiEnabled: $('#waCfgAi').checked,
         aiOrders: $('#waCfgAiOrders').checked,
         aiPersona: $('#waCfgAiPersona').value,
-        aiName: $('#waCfgAiName').value
+        aiName: $('#waCfgAiName').value,
+        aiVoice: $('#waCfgAiVoice').checked,
+        aiVoiceAlways: $('#waCfgAiVoiceAlways').checked,
+        aiVoiceName: $('#waCfgAiVoiceName').value
       }
     }).then(function (c) {
       waCfgLoaded = true;
@@ -2164,6 +2186,22 @@
     }).then(function () {
       btn.disabled = false;
     });
+  });
+
+  $('#waVoiceTestBtn').addEventListener('click', function () {
+    var out = $('#waCfgOut');
+    var btn = this;
+    btn.disabled = true;
+    out.hidden = false;
+    out.textContent = 'Gerando o áudio de teste…';
+    api('/api/admin/wa/test-voice', { method: 'POST' })
+      .then(function (r) {
+        out.textContent = 'Áudio de teste enviado para o WhatsApp da loja ✅' +
+          (r.voice ? ' (voz: ' + r.voice.replace(/^pt-BR-/, '').replace(/Neural$/, '') + ')' : '') +
+          '. Se não chegar em alguns segundos, confira a conexão na aba do WhatsApp.';
+      })
+      .catch(function (e) { out.textContent = e.message; })
+      .then(function () { btn.disabled = false; });
   });
 
   $('#waResumeBtn').addEventListener('click', function () {
