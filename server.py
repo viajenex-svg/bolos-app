@@ -76,6 +76,16 @@ _BROADCAST_MAX = 2000           # aparelhos que recebem avisos da loja
 PUSH_CONTACT = (os.environ.get('PUSH_CONTACT', '').strip()
                 or 'mailto:contato@deliciasdoaleff.com')
 
+# aviso pelo WhatsApp do cliente via ponte bolos-wa (Baileys, não-oficial).
+# WA_SERVICE_URL = endereço da ponte; WA_TOKEN = segredo compartilhado.
+# WA_STATUSES = etapas que geram aviso (padrão: 3 = a caminho / pronta).
+WA_URL = os.environ.get('WA_SERVICE_URL', '').strip().rstrip('/')
+WA_TOKEN = os.environ.get('WA_TOKEN', '').strip()
+WA_STATUSES = set()
+for _s in (os.environ.get('WA_STATUSES') or '3').split(','):
+    if _s.strip().isdigit():
+        WA_STATUSES.add(int(_s.strip()))
+
 # --- persistência -------------------------------------------------------
 # Sem DATABASE_URL (Termux) usa data.json + uploads/ como sempre.
 # Com DATABASE_URL (Render + Neon) guarda o estado e as fotos no Postgres.
@@ -1985,6 +1995,80 @@ def _push_notify(data, order, status):
                            order.get('mode') == 'pickup')).start()
 
 
+# ----------------------------------------------------------------- whatsapp
+# Aviso pelo WhatsApp do cliente via ponte bolos-wa (Baileys, número da loja).
+# Sem WA_SERVICE_URL/WA_TOKEN nada acontece — o app segue funcionando igual.
+
+def _wa_text(order, status):
+    """Mesmo texto do botão manual do painel (painel.js)."""
+    first = str(order.get('name') or '').strip().split(' ')[0]
+    num = str(order.get('num') or '')
+    pickup = order.get('mode') == 'pickup'
+    if status == 3:
+        tail = ' está pronto para retirada 🏪' if pickup else ' saiu para entrega 🛵 Já está a caminho.'
+    elif status == 4:
+        tail = ' foi retirado. Obrigado!' if pickup else ' foi entregue. Bom apetite!'
+    elif status == 10:
+        tail = ' foi cancelado. Fale com a loja se precisar.'
+    else:
+        return ''
+    return 'Olá' + (' ' + first if first else '') + '! Seu pedido #' + num + tail
+
+
+def _wa_notify(order, status):
+    """Posta o aviso para a ponte em thread daemon; falha só vira log."""
+    if not WA_URL or not WA_TOKEN or status not in WA_STATUSES:
+        return
+    phone = str(order.get('phone') or '').replace(' ', '')
+    text = _wa_text(order, status)
+    if not phone or not text or not order.get('num'):
+        return
+
+    def run():
+        payload = {'phone': phone, 'text': text,
+                   'num': str(order.get('num')), 'status': status}
+        req = urllib.request.Request(
+            WA_URL + '/send', data=json.dumps(payload).encode('utf-8'),
+            headers={'Content-Type': 'application/json', 'X-Wa-Token': WA_TOKEN})
+        try:
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception as e:      # ponte fora do ar não afeta o pedido
+            print('  wa: aviso do pedido %s não saiu: %s' % (payload['num'], e), flush=True)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _wa_http(method, path, body=None, timeout=10):
+    """Chama a ponte bolos-wa com o token; devolve (status, bytes)."""
+    data = json.dumps(body).encode('utf-8') if body is not None else None
+    req = urllib.request.Request(
+        WA_URL + path, data=data, method=method,
+        headers={'Content-Type': 'application/json', 'X-Wa-Token': WA_TOKEN})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except Exception as e:
+        return 0, json.dumps({'error': str(e)}).encode('utf-8')
+
+
+def _wa_status():
+    """Estado da ponte como dicionário; 'configured' diz se há URL/token."""
+    if not WA_URL or not WA_TOKEN:
+        return {'configured': False, 'connected': False}
+    code, raw = _wa_http('GET', '/status', timeout=8)
+    try:
+        st = json.loads(raw.decode('utf-8'))
+    except Exception:
+        st = {'error': 'ponte não respondeu'}
+    st['configured'] = True
+    if code != 200:
+        st['connected'] = False
+        st.setdefault('error', 'erro %s' % code)
+    return st
+
+
 def _push_send(num, status, subs, pickup=False):
     if _webpush is None:
         return
@@ -2508,6 +2592,27 @@ class Handler(BaseHTTPRequestHandler):
                                  hoursText=hours_text(data['store']))
             return self._json(data)
 
+        if path == '/api/admin/wa/status':
+            if not self._need_auth():
+                return
+            return self._json(_wa_status())
+
+        if path == '/api/admin/wa/qr.png':
+            if not self._need_auth():
+                return
+            if not WA_URL or not WA_TOKEN:
+                return self._err(400, 'ponte do WhatsApp não configurada')
+            code, raw = _wa_http('GET', '/qr.png', timeout=8)
+            if code != 200:
+                return self._err(404, 'sem QR no momento')
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', str(len(raw)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
         if path == '/api/admin/orders':
             if not self._need_auth():
                 return
@@ -2656,6 +2761,54 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._change_pin(self._body())
 
+        if path == '/api/admin/wa/pair':
+            if not self._need_auth():
+                return
+            if not WA_URL or not WA_TOKEN:
+                return self._err(400, 'ponte do WhatsApp não configurada')
+            b = self._body()
+            phone = re.sub(r'\D', '', str(b.get('phone') or ''))
+            if not 10 <= len(phone) <= 15:
+                return self._err(400, 'número inválido — use DDD + número')
+            code, raw = _wa_http('POST', '/pair', {'phone': phone}, timeout=30)
+            try:
+                out = json.loads(raw.decode('utf-8'))
+            except Exception:
+                out = {'error': 'ponte não respondeu'}
+            if code == 200 and out.get('code'):
+                return self._json({'ok': True, 'code': out['code']})
+            return self._json({'error': out.get('error') or 'falha ao gerar código'}, 502)
+
+        if path == '/api/admin/wa/logout':
+            if not self._need_auth():
+                return
+            if not WA_URL or not WA_TOKEN:
+                return self._err(400, 'ponte do WhatsApp não configurada')
+            code, raw = _wa_http('POST', '/logout', timeout=15)
+            return self._json({'ok': code == 200}, 200 if code == 200 else 502)
+
+        if path == '/api/admin/wa/test':
+            if not self._need_auth():
+                return
+            if not WA_URL or not WA_TOKEN:
+                return self._err(400, 'ponte do WhatsApp não configurada')
+            st = _wa_status()
+            user = re.sub(r'[^\d]', '', str(st.get('user') or '').split('@')[0].split(':')[0])
+            store_wa = re.sub(r'\D', '', str((load().get('store') or {}).get('whatsapp') or ''))
+            phone = user or store_wa
+            if not phone:
+                return self._err(400, 'sem número para o teste')
+            code, raw = _wa_http('POST', '/send', {
+                'phone': phone, 'num': 'TESTE', 'status': 'teste',
+                'text': 'Teste do painel: avisos pelo WhatsApp estão funcionando ✅'}, timeout=15)
+            try:
+                out = json.loads(raw.decode('utf-8'))
+            except Exception:
+                out = {}
+            if code == 200 and out.get('ok'):
+                return self._json({'ok': True, 'phone': phone})
+            return self._json({'error': out.get('error') or 'mensagem não saiu'}, 502)
+
         if path == '/api/admin/pdv':
             if not self._need_auth():
                 return
@@ -2772,7 +2925,8 @@ class Handler(BaseHTTPRequestHandler):
                     if new == 4:
                         _track_drop(data, o.get('num'))   # encerra o rastreio
                     if new in (3, 4) and new != old:
-                        _push_notify(data, o, new)        # avisa o cliente
+                        _push_notify(data, o, new)        # avisa o cliente (push)
+                        _wa_notify(o, new)                # e pelo WhatsApp
                     return self._json({'ok': True, 'order': o})
             return self._err(404, 'pedido não encontrado')
 
@@ -3714,6 +3868,7 @@ class Handler(BaseHTTPRequestHandler):
         o['status'] = want
         save(data)
         _push_notify(data, o, want)       # avisa o cliente (a caminho / entregue)
+        _wa_notify(o, want)               # e pelo WhatsApp
         now = int(time.time())
         track = _track_all()
         ent = _track_ent(track, num, True)

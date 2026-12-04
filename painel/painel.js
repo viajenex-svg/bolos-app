@@ -2038,6 +2038,101 @@
   $('#pdvOptCancel').addEventListener('click', pdvCloseOpt);
   $('#pdvOptX').addEventListener('click', pdvCloseOpt);
 
+  // ---------------------------------------------------------------- whatsapp
+  /* Aba de conexão da ponte bolos-wa: mostra estado, QR que se renova,
+     código de pareamento e desconexão — trocar de número é feito daqui. */
+  var waTimer = null;
+
+  function waShow(st) {
+    var configured = st.configured !== false;
+    var connected = !!st.connected;
+    $('#waStatus').textContent = !configured
+      ? 'Ponte do WhatsApp não configurada no servidor (WA_SERVICE_URL / WA_TOKEN).'
+      : connected
+        ? '🟢 WhatsApp conectado — os avisos automáticos estão saindo.'
+        : '🔴 WhatsApp desconectado — os avisos automáticos não estão saindo.';
+    $('#waDisconnected').hidden = !configured || connected;
+    $('#waConnected').hidden = !configured || !connected;
+    if (connected) {
+      var u = String(st.user || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+      $('#waUser').textContent = u ? '+' + u : '—';
+    }
+    var err = $('#waErr');
+    var msg = st.lastError || st.error || '';
+    err.hidden = !msg;
+    err.textContent = msg;
+  }
+
+  function waQr() {
+    fetch('/api/admin/wa/qr.png', { headers: { 'X-Pin': pin }, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('sem QR'); return r.blob(); })
+      .then(function (b) {
+        var img = $('#waQr');
+        if (img._u) URL.revokeObjectURL(img._u);
+        img._u = URL.createObjectURL(b);
+        img.src = img._u;
+      })
+      .catch(function () {});
+  }
+
+  function waPoll() {
+    api('/api/admin/wa/status').then(function (st) {
+      waShow(st);
+      if (st.configured !== false && !st.connected) waQr();
+    }).catch(function (e) {
+      waShow({ configured: false, error: 'Ponte indisponível: ' + e.message });
+    });
+  }
+
+  function waStart() {
+    waStop();
+    waPoll();
+    waTimer = setInterval(function () {
+      if (activeTab === 'whatsapp' && !document.hidden) waPoll();
+    }, 12000);
+  }
+  function waStop() { if (waTimer) { clearInterval(waTimer); waTimer = null; } }
+
+  $('#waPairBtn').addEventListener('click', function () {
+    var phone = $('#waPhone').value.replace(/\D/g, '');
+    var out = $('#waPairOut');
+    if (phone.length < 10) {
+      out.hidden = false;
+      out.textContent = 'Digite o número com DDD (ex.: 81985801463).';
+      return;
+    }
+    var btn = this;
+    btn.disabled = true;
+    out.hidden = false;
+    out.textContent = 'Gerando código…';
+    api('/api/admin/wa/pair', { method: 'POST', body: { phone: phone } })
+      .then(function (r) {
+        out.innerHTML = 'Código: <b style="font-size:1.3em;letter-spacing:2px">' +
+          esc(r.code) + '</b> — no WhatsApp: Aparelhos conectados → Conectar com número de telefone.';
+      })
+      .catch(function (e) { out.textContent = e.message; })
+      .then(function () { btn.disabled = false; });
+  });
+
+  $('#waTestBtn').addEventListener('click', function () {
+    var out = $('#waTestOut');
+    var btn = this;
+    btn.disabled = true;
+    out.hidden = false;
+    out.textContent = 'Enviando…';
+    api('/api/admin/wa/test', { method: 'POST' })
+      .then(function (r) { out.textContent = 'Mensagem enviada para +' + r.phone + ' ✅'; })
+      .catch(function (e) { out.textContent = e.message; })
+      .then(function () { btn.disabled = false; });
+  });
+
+  $('#waLogoutBtn').addEventListener('click', function () {
+    if (!confirm('Desconectar o WhatsApp da loja?\n\nOs avisos automáticos param até conectar de novo.')) return;
+    api('/api/admin/wa/logout', { method: 'POST' })
+      .then(function () { toast('WhatsApp desconectado'); setTimeout(waPoll, 1500); })
+      .catch(function (e) { toast(e.message); });
+  });
+
   // ---------------------------------------------------------------- tabs
 
   $('#tabs').addEventListener('click', function (e) {
@@ -2064,9 +2159,10 @@
     $$('.tab').forEach(function (b) { b.classList.toggle('is-active', b.dataset.tab === name); });
     $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
     window.scrollTo(0, 0);
+    if (name === 'whatsapp') waStart(); else waStop();
     if (name === 'pedidos') pollOrders();
     else if (name === 'loja' && lojaDirty) { /* mantém as edições abertas */ }
-    else loadAll();
+    else if (name !== 'whatsapp') loadAll();
   }
 
   // ---------------------------------------------------------------- caixa
