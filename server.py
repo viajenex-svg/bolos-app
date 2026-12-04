@@ -2596,6 +2596,32 @@ class Handler(BaseHTTPRequestHandler):
                         break
             return self._json({'ok': True, 'orders': found})
 
+        if path == '/api/wa/customer':
+            # última entrega conhecida do cliente (só a ponte do WhatsApp usa)
+            given = str(self.headers.get('X-Wa-Token') or '')
+            if not WA_TOKEN or not hmac.compare_digest(given, WA_TOKEN):
+                return self._err(401, 'não autorizado')
+            ph = re.sub(r'\D', '', str((query.get('phone') or [''])[0]))
+            if len(ph) < 8:
+                return self._json({'ok': True, 'customer': None})
+            def _cust_same(digits):
+                d = re.sub(r'\D', '', str(digits or ''))
+                return bool(d) and d[-8:] == ph[-8:]
+            cust = None
+            for o in data.get('orders', []):
+                if not _cust_same(o.get('phone')):
+                    continue
+                if o.get('mode') == 'pickup' or not (o.get('addr') or '').strip():
+                    continue
+                cust = {'name': str(o.get('name') or '')[:60],
+                        'phone': re.sub(r'\D', '', str(o.get('phone') or '')),
+                        'addr': str(o.get('addr') or '')[:200],
+                        'cep': re.sub(r'\D', '', str(o.get('cep') or ''))[:8],
+                        'num': o.get('num'), 'time': o.get('time'),
+                        'createdAt': o.get('createdAt')}
+                break
+            return self._json({'ok': True, 'customer': cust})
+
         m = re.match(r'^/api/order/([^/]+)$', path)
         if m:
             if not rate_ok(self.client_address[0]):
