@@ -2952,6 +2952,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({'ok': True, 'phone': phone})
             return self._json({'error': out.get('error') or 'mensagem não saiu'}, 502)
 
+        if path == '/api/admin/wa/resume':
+            if not self._need_auth():
+                return
+            if not WA_URL or not WA_TOKEN:
+                return self._err(400, 'ponte do WhatsApp não configurada')
+            code, raw = _wa_http('POST', '/ai/resume', timeout=15)
+            try:
+                out = json.loads(raw.decode('utf-8'))
+            except Exception:
+                out = {}
+            if code == 200 and out.get('ok'):
+                return self._json({'ok': True, 'resumed': out.get('resumed', 0)})
+            return self._json({'error': out.get('error') or 'não consegui reativar'}, 502)
+
         if path == '/api/admin/pdv':
             if not self._need_auth():
                 return

@@ -2164,6 +2164,22 @@
     });
   });
 
+  $('#waResumeBtn').addEventListener('click', function () {
+    var out = $('#waCfgOut');
+    var btn = this;
+    btn.disabled = true;
+    out.hidden = false;
+    out.textContent = 'Reativando…';
+    api('/api/admin/wa/resume', { method: 'POST' })
+      .then(function (r) {
+        out.textContent = r.resumed
+          ? 'IA reativada em ' + r.resumed + ' conversa(s). Ela volta a responder na hora.'
+          : 'Nenhuma conversa pausada — a IA já está respondendo.';
+      })
+      .catch(function (e) { out.textContent = e.message; })
+      .then(function () { btn.disabled = false; });
+  });
+
   $('#waPairBtn').addEventListener('click', function () {
     var phone = $('#waPhone').value.replace(/\D/g, '');
     var out = $('#waPairOut');
