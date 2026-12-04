@@ -2087,11 +2087,66 @@
   function waStart() {
     waStop();
     waPoll();
+    waLoadCfg();
     waTimer = setInterval(function () {
       if (activeTab === 'whatsapp' && !document.hidden) waPoll();
     }, 12000);
   }
   function waStop() { if (waTimer) { clearInterval(waTimer); waTimer = null; } }
+
+  /* Funções automáticas: avisos, "digitando…" e boas-vindas.
+     O que é salvo aqui vai para a ponte do WhatsApp (e fica guardado no app). */
+  var waCfgLoaded = false;
+
+  function waCfgFieldsOn() {
+    var on = $('#waCfgWelcome').checked;
+    $('#waCfgText').disabled = !on;
+    $('#waCfgLink').disabled = !on;
+  }
+
+  function waLoadCfg() {
+    if (waCfgLoaded) return;
+    api('/api/admin/wa/config').then(function (c) {
+      waCfgLoaded = true;
+      $('#waCfgNotify').checked = c.notify !== false;
+      $('#waCfgTyping').checked = c.typing !== false;
+      $('#waCfgWelcome').checked = c.welcome !== false;
+      $('#waCfgText').value = c.welcomeText || '';
+      if (!$('#waCfgLink').value) $('#waCfgLink').value = c.welcomeLink || location.origin;
+      waCfgFieldsOn();
+    }).catch(function () {});
+  }
+
+  $('#waCfgWelcome').addEventListener('change', waCfgFieldsOn);
+
+  $('#waCfgSave').addEventListener('click', function () {
+    var out = $('#waCfgOut');
+    var btn = this;
+    btn.disabled = true;
+    out.hidden = false;
+    out.textContent = 'Salvando…';
+    api('/api/admin/wa/config', {
+      method: 'PUT',
+      body: {
+        notify: $('#waCfgNotify').checked,
+        typing: $('#waCfgTyping').checked,
+        welcome: $('#waCfgWelcome').checked,
+        welcomeText: $('#waCfgText').value,
+        welcomeLink: $('#waCfgLink').value
+      }
+    }).then(function (c) {
+      waCfgLoaded = true;
+      if (c.synced) {
+        out.textContent = 'Salvo e aplicado no WhatsApp ✅';
+      } else {
+        out.textContent = 'Salvo no painel, mas a ponte do WhatsApp não respondeu — tente salvar de novo em instantes.';
+      }
+    }).catch(function (e) {
+      out.textContent = e.message;
+    }).then(function () {
+      btn.disabled = false;
+    });
+  });
 
   $('#waPairBtn').addEventListener('click', function () {
     var phone = $('#waPhone').value.replace(/\D/g, '');

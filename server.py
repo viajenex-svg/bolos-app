@@ -2023,6 +2023,8 @@ def _wa_notify(order, status, thanks=True):
     """Posta os avisos para a ponte em thread daemon; falha só vira log."""
     if not WA_URL or not WA_TOKEN or status not in WA_STATUSES:
         return
+    if not _wa_settings().get('notify'):   # avisos desligados no painel
+        return
     phone = str(order.get('phone') or '').replace(' ', '')
     texts = _wa_texts(order, status, thanks)
     if not phone or not texts or not order.get('num'):
@@ -2074,6 +2076,58 @@ def _wa_status():
         st['connected'] = False
         st.setdefault('error', 'erro %s' % code)
     return st
+
+
+WA_WELCOME_DEFAULT = ('Olá{nome}! 👋 Aqui é a {loja}.\n'
+                      'Faça seu pedido pelo nosso site: {link}')
+
+
+def _wa_settings(data=None):
+    """Ajustes do WhatsApp definidos no painel (padrões quando ainda não há)."""
+    d = data if data is not None else load()
+    wa = d.get('wa') or {}
+    store = d.get('store') or {}
+    text = str(wa.get('welcomeText') or WA_WELCOME_DEFAULT)
+    text = text.replace('{loja}', str(store.get('name') or 'nossa loja'))
+    return {
+        'notify': wa.get('notify', True) is not False,
+        'typing': wa.get('typing', True) is not False,
+        'welcome': wa.get('welcome', True) is not False,
+        'welcomeText': text,
+        'welcomeLink': str(wa.get('welcomeLink') or ''),
+    }
+
+
+def _wa_push_cfg():
+    """Manda os ajustes para a ponte (ela aplica na hora e guarda no disco)."""
+    if not WA_URL or not WA_TOKEN:
+        return False
+    d = load()
+    s = _wa_settings(d)
+    # quem já comprou não precisa de boas-vindas — vai junto a lista de telefones
+    known = []
+    for o in d.get('orders') or []:
+        ph = re.sub(r'\D', '', str(o.get('phone') or ''))
+        if ph:
+            known.append(ph)
+    code, _raw = _wa_http('POST', '/config', {
+        'typing': s['typing'],
+        'welcome': {'enabled': s['welcome'], 'text': s['welcomeText'],
+                    'link': s['welcomeLink']},
+        'known': known[-500:]}, timeout=10)
+    return code == 200
+
+
+def _wa_sync_cfg():
+    """Na subida, tenta avisar a ponte algumas vezes (ela pode estar reiniciando)."""
+    for _ in range(6):
+        try:
+            if _wa_push_cfg():
+                print('  wa: ajustes sincronizados com a ponte', flush=True)
+                return
+        except Exception as e:
+            print('  wa: falha ao sincronizar ajustes: %s' % e, flush=True)
+        time.sleep(15)
 
 
 def _push_send(num, status, subs, pickup=False):
@@ -2604,6 +2658,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._json(_wa_status())
 
+        if path == '/api/admin/wa/config':
+            if not self._need_auth():
+                return
+            cfg = _wa_settings()
+            cfg['configured'] = bool(WA_URL and WA_TOKEN)
+            return self._json(cfg)
+
         if path == '/api/admin/wa/qr.png':
             if not self._need_auth():
                 return
@@ -2900,6 +2961,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == '/api/admin/store':
             return self._save_store(self._body())
+
+        if path == '/api/admin/wa/config':
+            return self._save_wa_config(self._body())
 
         m = re.match(r'^/api/admin/products/([\w-]+)$', path)
         if m:
@@ -3275,6 +3339,26 @@ class Handler(BaseHTTPRequestHandler):
         out['openNow'] = is_open_now(st)
         out['hoursText'] = hours_text(st)
         return self._json({'ok': True, 'store': out})
+
+    def _save_wa_config(self, b):
+        data = load()
+        wa = dict(data.get('wa') or {})
+        for k in ('notify', 'typing', 'welcome'):
+            if k in b:
+                wa[k] = b[k] is not False
+        if 'welcomeText' in b:
+            wa['welcomeText'] = str(b.get('welcomeText') or '')[:2000]
+        if 'welcomeLink' in b:
+            link = str(b.get('welcomeLink') or '').strip()[:300]
+            if link and not re.match(r'^https?://', link):
+                link = 'https://' + link
+            wa['welcomeLink'] = link
+        data['wa'] = wa
+        save(data)
+        synced = _wa_push_cfg()
+        cfg = _wa_settings(load())
+        cfg['synced'] = synced
+        return self._json(cfg)
 
     def _save_product(self, b, pid):
         data = load()
@@ -3901,6 +3985,9 @@ def main():
         if not os.path.exists(DATA_PATH):
             save(DEFAULT)
         os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+    if WA_URL and WA_TOKEN:
+        threading.Thread(target=_wa_sync_cfg, daemon=True).start()
 
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     print('')

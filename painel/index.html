@@ -530,6 +530,34 @@
           <p class="fee-hint" id="waErr" hidden></p>
         </div>
       </details>
+
+      <details class="acc" open>
+        <summary>
+          <span class="acc-ico">⚙️</span>
+          <span class="acc-txt"><b>Funções automáticas</b><small>Ligue, desligue e edite as mensagens</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <div class="fields">
+            <label class="check"><input id="waCfgNotify" type="checkbox"> <span>Avisar o cliente a cada etapa do pedido (a caminho / entregue)</span></label>
+            <label class="check"><input id="waCfgTyping" type="checkbox"> <span>Mostrar “digitando…” antes de enviar cada mensagem</span></label>
+            <label class="check"><input id="waCfgWelcome" type="checkbox"> <span>Boas-vindas quando o cliente falar pela primeira vez</span></label>
+          </div>
+
+          <div class="fields" style="margin-top:14px">
+            <label class="field"><span>Texto das boas-vindas</span>
+              <textarea id="waCfgText" rows="3" maxlength="2000"></textarea></label>
+            <label class="field"><span>Link do app (site de pedidos)</span>
+              <input id="waCfgLink" type="url" maxlength="300" placeholder="https://..."></label>
+          </div>
+          <p class="fee-hint">Use <b>{nome}</b> para o nome do cliente e <b>{link}</b> para o link do app. Se o texto não tiver <b>{link}</b>, o link vai numa linha embaixo.</p>
+
+          <div class="save-bar" style="position:static;margin-top:14px">
+            <button class="btn solid small" id="waCfgSave" type="button">Salvar funções</button>
+          </div>
+          <p class="fee-hint" id="waCfgOut" hidden></p>
+        </div>
+      </details>
     </section>
 
   </main>
