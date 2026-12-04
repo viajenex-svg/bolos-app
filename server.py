@@ -1999,8 +1999,8 @@ def _push_notify(data, order, status):
 # Aviso pelo WhatsApp do cliente via ponte bolos-wa (Baileys, número da loja).
 # Sem WA_SERVICE_URL/WA_TOKEN nada acontece — o app segue funcionando igual.
 
-def _wa_texts(order, status):
-    """Textos do aviso (um por mensagem). Status 4 manda também o agradecimento."""
+def _wa_texts(order, status, thanks=True):
+    """Textos do aviso (um por mensagem). Status 4 manda o agradecimento se `thanks`."""
     first = str(order.get('name') or '').strip().split(' ')[0]
     num = str(order.get('num') or '')
     pickup = order.get('mode') == 'pickup'
@@ -2010,19 +2010,21 @@ def _wa_texts(order, status):
         return [hi + 'Seu pedido #' + num + tail]
     if status == 4:
         tail = ' foi retirado. Obrigado!' if pickup else ' foi entregue. Bom apetite!'
-        thanks = 'Muito obrigado pela preferência' + (', ' + first if first else '') + '! Volte sempre 💛'
-        return [hi + 'Seu pedido #' + num + tail, thanks]
+        out = [hi + 'Seu pedido #' + num + tail]
+        if thanks:
+            out.append('Muito obrigado pela preferência' + (', ' + first if first else '') + '! Volte sempre 💛')
+        return out
     if status == 10:
         return [hi + 'Seu pedido #' + num + ' foi cancelado. Fale com a loja se precisar.']
     return []
 
 
-def _wa_notify(order, status):
+def _wa_notify(order, status, thanks=True):
     """Posta os avisos para a ponte em thread daemon; falha só vira log."""
     if not WA_URL or not WA_TOKEN or status not in WA_STATUSES:
         return
     phone = str(order.get('phone') or '').replace(' ', '')
-    texts = _wa_texts(order, status)
+    texts = _wa_texts(order, status, thanks)
     if not phone or not texts or not order.get('num'):
         return
 
@@ -2931,7 +2933,8 @@ class Handler(BaseHTTPRequestHandler):
                         _track_drop(data, o.get('num'))   # encerra o rastreio
                     if new in (3, 4) and new != old:
                         _push_notify(data, o, new)        # avisa o cliente (push)
-                        _wa_notify(o, new)                # e pelo WhatsApp
+                        # agradecimento só na retirada aqui; delivery espera o motoboy
+                        _wa_notify(o, new, thanks=(o.get('mode') == 'pickup'))
                     return self._json({'ok': True, 'order': o})
             return self._err(404, 'pedido não encontrado')
 
@@ -3873,7 +3876,7 @@ class Handler(BaseHTTPRequestHandler):
         o['status'] = want
         save(data)
         _push_notify(data, o, want)       # avisa o cliente (a caminho / entregue)
-        _wa_notify(o, want)               # e pelo WhatsApp
+        _wa_notify(o, want, thanks=True)  # entregador confirmou — manda o agradecimento
         now = int(time.time())
         track = _track_all()
         ent = _track_ent(track, num, True)
