@@ -2104,6 +2104,7 @@
     $('#waCfgLink').disabled = !on;
     var ai = $('#waCfgAi').checked;
     $('#waCfgAiPersona').disabled = !ai;
+    $('#waCfgAiName').disabled = !ai;
     $('#waCfgAiOrders').disabled = !ai;
   }
 
@@ -2117,6 +2118,7 @@
       $('#waCfgAi').checked = c.aiEnabled !== false;
       $('#waCfgAiOrders').checked = c.aiOrders !== false;
       $('#waCfgAiPersona').value = c.aiPersona || '';
+      $('#waCfgAiName').value = c.aiName || '';
       $('#waCfgText').value = c.welcomeText || '';
       if (!$('#waCfgLink').value) $('#waCfgLink').value = c.welcomeLink || location.origin;
       waCfgFieldsOn();
@@ -2143,7 +2145,8 @@
         welcomeLink: $('#waCfgLink').value,
         aiEnabled: $('#waCfgAi').checked,
         aiOrders: $('#waCfgAiOrders').checked,
-        aiPersona: $('#waCfgAiPersona').value
+        aiPersona: $('#waCfgAiPersona').value,
+        aiName: $('#waCfgAiName').value
       }
     }).then(function (c) {
       waCfgLoaded = true;

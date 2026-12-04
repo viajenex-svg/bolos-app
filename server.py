@@ -2006,13 +2006,13 @@ def _wa_texts(order, status, thanks=True):
     pickup = order.get('mode') == 'pickup'
     hi = 'Olá' + (' ' + first if first else '') + '! '
     if status == 3:
-        tail = ' está pronto para retirada 🏪' if pickup else ' saiu para entrega 🛵 Já está a caminho.'
+        tail = ' está pronto para retirada' if pickup else ' saiu para entrega, já está a caminho.'
         return [hi + 'Seu pedido #' + num + tail]
     if status == 4:
         tail = ' foi retirado. Obrigado!' if pickup else ' foi entregue. Bom apetite!'
         out = [hi + 'Seu pedido #' + num + tail]
         if thanks:
-            out.append('Muito obrigado pela preferência' + (', ' + first if first else '') + '! Volte sempre 💛')
+            out.append('Muito obrigado pela preferência' + (', ' + first if first else '') + '! Volte sempre.')
         return out
     if status == 10:
         return [hi + 'Seu pedido #' + num + ' foi cancelado. Fale com a loja se precisar.']
@@ -2097,6 +2097,7 @@ def _wa_settings(data=None):
         'welcomeLink': str(wa.get('welcomeLink') or ''),
         'aiEnabled': wa.get('aiEnabled', True) is not False,
         'aiPersona': str(wa.get('aiPersona') or '')[:2000],
+        'aiName': str(wa.get('aiName') or '')[:40],
         'aiOrders': wa.get('aiOrders', True) is not False,
     }
 
@@ -2118,7 +2119,7 @@ def _wa_push_cfg():
         'welcome': {'enabled': s['welcome'], 'text': s['welcomeText'],
                     'link': s['welcomeLink']},
         'ai': {'enabled': s['aiEnabled'], 'persona': s['aiPersona'],
-               'orders': s['aiOrders']},
+               'name': s['aiName'], 'orders': s['aiOrders']},
         'known': known[-500:]}, timeout=10)
     return code == 200
 
@@ -3353,6 +3354,8 @@ class Handler(BaseHTTPRequestHandler):
                 wa[k] = b[k] is not False
         if 'aiPersona' in b:
             wa['aiPersona'] = str(b.get('aiPersona') or '')[:2000]
+        if 'aiName' in b:
+            wa['aiName'] = str(b.get('aiName') or '')[:40]
         if 'welcomeText' in b:
             wa['welcomeText'] = str(b.get('welcomeText') or '')[:2000]
         if 'welcomeLink' in b:
