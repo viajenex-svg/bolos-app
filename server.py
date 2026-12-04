@@ -755,7 +755,7 @@ def public_menu(data):
     st = data.get('store', {})
     store = {k: st.get(k) for k in (
         'name', 'tagline', 'logo', 'fee', 'minOrder', 'whatsapp',
-        'open', 'hours', 'address')}
+        'open', 'hours', 'address', 'city', 'uf', 'originCep')}
     store['coupons'] = coupon_public(st)
     store['open'] = is_open_now(st)
     store['hours'] = hours_text(st)
@@ -3314,6 +3314,11 @@ class Handler(BaseHTTPRequestHandler):
         for k in ('name', 'tagline', 'logo', 'whatsapp', 'hours', 'address'):
             if k in b:
                 st[k] = str(b[k])[:200]
+        if 'city' in b:
+            st['city'] = str(b['city'] or '').strip()[:80]
+        if 'uf' in b:
+            u = re.sub(r'[^A-Za-z]', '', str(b['uf'] or '')).upper()[:2]
+            st['uf'] = u if len(u) == 2 else ''
         if 'email' in b:
             em = str(b['email'] or '').strip().lower()[:120]
             st['email'] = em if re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', em) else ''

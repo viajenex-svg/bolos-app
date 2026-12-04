@@ -929,6 +929,8 @@
     $('#stWa').value = s.whatsapp || '';
     $('#stHours').value = s.hours || '';
     $('#stAddr').value = s.address || '';
+    $('#stCity').value = s.city || '';
+    $('#stUf').value = s.uf || '';
     $('#stEmail').value = s.email || '';
     $('#stOriginCep').value = s.originCep || '';
     $('#stMode').value = d.mode;
@@ -3095,6 +3097,8 @@
         slotCap: Math.max(0, Math.min(50, slotCap))
       },
       address: $('#stAddr').value.trim(),
+      city: $('#stCity').value.trim(),
+      uf: $('#stUf').value.trim().toUpperCase().slice(0, 2),
       email: $('#stEmail').value.trim(),
       originCep: originCep,
       delivery: {
