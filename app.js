@@ -56,86 +56,9 @@
     if (!CATS.some(function (c) { return c.id === activeCat; })) activeCat = 'all';
   }
 
-  var PRODUCTS = [
-    {
-      id: 'bolo-choco', name: 'Bolo de Chocolate', cat: 'bolos', price: 89.9,
-      rating: 4.9, time: 'Encomenda · 1 dia', kcal: 0, tag: 'Mais pedido',
-      img: 'img/bolo-chocolate.webp', sizes: ['p', 'm', 'g'],
-      desc: 'Massa de cacau 50% com recheio de brigadeiro cremoso e ganache por cima. Feito no dia da entrega.'
-    },
-    {
-      id: 'bolo-morango', name: 'Bolo de Morango', cat: 'bolos', price: 95.0,
-      rating: 4.9, time: 'Encomenda · 1 dia', kcal: 0, tag: 'Da casa',
-      img: 'img/bolo-morango.webp', sizes: ['p', 'm', 'g'],
-      desc: 'Pão de ló fofinho, chantilly fresco e morangos picados entre as camadas. Leve e cremoso.'
-    },
-    {
-      id: 'bolo-cenoura', name: 'Bolo de Cenoura', cat: 'bolos', price: 69.9,
-      rating: 4.8, time: 'Encomenda · 1 dia', kcal: 0, tag: '',
-      img: 'img/bolo-cenoura.webp', sizes: ['p', 'm', 'g'],
-      desc: 'Bolo de cenoura com pedaços, coberto com calda de chocolate meio amargo. O clássico da casa.'
-    },
-    {
-      id: 'redvelvet', name: 'Red Velvet', cat: 'bolos', price: 105.0,
-      rating: 5.0, time: 'Encomenda · 1 dia', kcal: 0, tag: 'Especial',
-      img: 'img/bolo-redvelvet.webp', sizes: ['p', 'm', 'g'],
-      desc: 'Massa vermelha de cacau com cream cheese frosting e raspas de limão. Para ocasiões especiais.'
-    },
-    {
-      id: 'fatia-choco', name: 'Fatia de Chocolate', cat: 'fatias', price: 14.9,
-      rating: 4.9, time: '30–40 min', kcal: 380, tag: 'Quentinho',
-      img: 'img/fatia-chocolate.webp', sizes: [],
-      desc: 'Fatia generosa do bolo de chocolate com brigadeiro e ganache. Servida gelada.'
-    },
-    {
-      id: 'fatia-morango', name: 'Fatia de Morango', cat: 'fatias', price: 16.9,
-      rating: 4.8, time: '30–40 min', kcal: 360, tag: '',
-      img: 'img/fatia-morango.webp', sizes: [],
-      desc: 'Pão de ló, chantilly e morangos frescos em camadas. Doce na medida.'
-    },
-    {
-      id: 'torta-limao', name: 'Torta de Limão', cat: 'tortas', price: 18.9,
-      rating: 4.8, time: '30–40 min', kcal: 340, tag: '',
-      img: 'img/torta-limao.webp', sizes: [],
-      desc: 'Base de biscoito, creme de limão siciliano e merengue maçaricado. Azedinho do jeito certo.'
-    },
-    {
-      id: 'torta-maracuja', name: 'Torta de Maracujá', cat: 'tortas', price: 18.9,
-      rating: 4.7, time: '30–40 min', kcal: 350, tag: '',
-      img: 'img/torta-maracuja.webp', sizes: [],
-      desc: 'Creme de maracujá com calda de sementes e base de biscoito. Refrescante.'
-    },
-    {
-      id: 'brigadeiro', name: 'Brigadeiro Gourmet (6)', cat: 'doces', price: 18.0,
-      rating: 5.0, time: '30–40 min', kcal: 420, tag: 'Mais pedido',
-      img: 'img/docinhos.webp',
-      desc: 'Seis brigadeiros de chocolate nobre enrolados à mão, com granulado belga.'
-    },
-    {
-      id: 'beijinho', name: 'Beijinho (6)', cat: 'doces', price: 16.0,
-      rating: 4.8, time: '30–40 min', kcal: 400, tag: '',
-      img: 'img/docinhos.webp',
-      desc: 'Seis beijinhos de coco com cravo. Docinhos de festa feitos na casa.'
-    },
-    {
-      id: 'kit-festa', name: 'Kit Festa 20 pessoas', cat: 'kits', price: 249.0,
-      rating: 4.9, time: 'Encomenda · 2 dias', kcal: 0, tag: 'Festa',
-      img: 'img/kit-festa.webp', sizes: [],
-      desc: 'Bolo médio, 40 docinhos sortidos, pratos, talheres e velas. Encomende com 2 dias.'
-    },
-    {
-      id: 'cafe', name: 'Café Coado 300 ml', cat: 'bebidas', price: 6.9,
-      rating: 4.7, time: '20–30 min', kcal: 90, tag: '',
-      img: 'img/bebida.webp', extras: [], sizes: [],
-      desc: 'Café coado na hora, torra média. Vem quente em copo térmico.'
-    },
-    {
-      id: 'refri', name: 'Refrigerante lata', cat: 'bebidas', price: 6.0,
-      rating: 4.5, time: '20–30 min', kcal: 140, tag: '',
-      img: 'img/bebida.webp', extras: [], sizes: [],
-      desc: 'Lata de 350 ml bem gelada — cola, guaraná ou laranja. Avise o sabor na observação.'
-    }
-  ];
+  /* cardápio real vem do servidor (/api/menu) — sem exemplo embutido,
+     pra não piscar um cardápio falso na abertura do app */
+  var PRODUCTS = [];
 
   /* configuração da loja — sobrescrita pelo painel via /api/menu */
   var STORE = {
@@ -542,9 +465,8 @@
 
   /* ---------------- banners da home (slide) ---------------- */
 
-  var DEFAULT_BANNERS = [{ tag: 'Feito no dia', title: 'BOLOS', off: 'CASEIROS',
-    sub: 'encomende o seu', btn: 'Pedir agora', img: 'img/banner-bolos.webp', active: true }];
-  var BANNERS = DEFAULT_BANNERS.slice();
+  /* banners reais vêm do painel via /api/menu — sem slide de exemplo na abertura */
+  var BANNERS = [];
   var bannersSig = JSON.stringify(BANNERS);
   var promoIdx = 0;
   var promoTimer = null;
@@ -2963,7 +2885,8 @@
       geoFee(false).then(refreshFeeUI);
     }
 
-    if (Array.isArray(d.products) && d.products.length) {
+    /* limpa mesmo quando o cardápio vem vazio (todos os produtos excluídos) */
+    if (Array.isArray(d.products)) {
       var incoming = d.products.map(function (p) {
         return {
           id: p.id, name: p.name, cat: p.cat, price: Number(p.price) || 0,
@@ -2992,7 +2915,12 @@
         return r.json();
       })
       .then(applyMenu)
-      .catch(function () { /* offline: mantém o cardápio atual */ });
+      .catch(function () {
+        /* offline na abertura: renderiza o que já está em memória (pode estar vazio) */
+        renderHome();
+        renderPromos();
+        renderMenu();
+      });
   }
 
   function renderBrand() {
@@ -3063,9 +2991,9 @@
   $('#locLabel').textContent = store.addr.text.split('—')[0].trim();
   $('#profileAddr').textContent = store.addr.text;
   $('#notifToggle').checked = store.notif !== false;
+  /* Nada de cardápio/banner de exemplo: espera o /api/menu e renderiza uma vez
+     (applyMenu chama renderHome/renderPromos). O catch do refreshMenu cobre offline. */
   renderBrand();
-  renderHome();
-  renderPromos();
   renderBadge();
   renderCart();
   resumeOrderPolls();
