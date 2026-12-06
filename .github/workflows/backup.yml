@@ -1,6 +1,9 @@
 name: backup
 
-# Backup diário do banco (Neon): baixa /api/admin/backup e guarda como artefato.
+# Backup diário do banco (Neon). O arquivo tem nome/telefone/endereço dos
+# clientes, então o artefato sobe SEMPRE criptografado (AES-256).
+# Para restaurar: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+#   -pass pass:<SC_BACKUP_KEY ou SC_PIN> -in backup-bolos.json.enc -out backup.json
 on:
   schedule:
     - cron: '17 6 * * *'   # 03:17 em Brasília (UTC-3)
@@ -19,9 +22,19 @@ jobs:
             -o backup-bolos.json \
             https://delicias-bolos.onrender.com/api/admin/backup
           python3 -c "import json; d=json.load(open('backup-bolos.json')); print('ok:', len(d.get('orders', [])), 'pedido(s),', len(d.get('products', [])), 'produto(s)')"
-      - name: Guardar artefato (90 dias)
+      - name: Criptografar (AES-256)
+        env:
+          SC_BACKUP_KEY: ${{ secrets.SC_BACKUP_KEY }}
+          SC_PIN: ${{ secrets.SC_PIN }}
+        run: |
+          export KEY="${SC_BACKUP_KEY:-$SC_PIN}"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -pass env:KEY -in backup-bolos.json -out backup-bolos.json.enc
+          rm -f backup-bolos.json
+          wc -c backup-bolos.json.enc
+      - name: Guardar artefato criptografado (90 dias)
         uses: actions/upload-artifact@v4
         with:
-          name: backup-bolos
-          path: backup-bolos.json
+          name: backup-bolos-enc
+          path: backup-bolos.json.enc
           retention-days: 90

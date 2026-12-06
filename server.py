@@ -394,6 +394,21 @@ MIME = {
 
 PUBLIC_FILES_DENY = {'data.json', 'data.seed.json', 'server.py', 'geo-cache.json', 'tracking.json'}
 
+
+def sniff_image(raw):
+    """Tipo real da imagem pelos bytes (o cliente não decide o Content-Type).
+
+    Impede que um SVG/HTML suba disfarçado de PNG e execute script no site."""
+    if raw[:3] == b'\xff\xd8\xff':
+        return 'image/jpeg'
+    if raw[:8] == b'\x89PNG\r\n\x1a\n':
+        return 'image/png'
+    if raw[:4] == b'RIFF' and raw[8:12] == b'WEBP':
+        return 'image/webp'
+    if raw[:6] in (b'GIF87a', b'GIF89a'):
+        return 'image/gif'
+    return ''
+
 DEFAULT = {
     'store': {
         'name': 'Delícias do Aleff · Bolos',
@@ -2282,6 +2297,26 @@ class Handler(BaseHTTPRequestHandler):
     server_version = 'DeliciasDoAleff/1.0'
     protocol_version = 'HTTP/1.1'
 
+    # headers que entram em TODA resposta (HTML, API, imagens)
+    SEC_HEADERS = (
+        ('X-Content-Type-Options', 'nosniff'),
+        ('X-Frame-Options', 'DENY'),
+        ('Referrer-Policy', 'same-origin'),
+        ('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()'),
+        ('Strict-Transport-Security', 'max-age=31536000; includeSubDomains'),
+        ('Content-Security-Policy',
+         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' "
+         "https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+         "img-src 'self' data: blob: https://*.tile.openstreetmap.org; "
+         "media-src 'self'; connect-src 'self'; "
+         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
+    )
+
+    def end_headers(self):
+        for k, v in self.SEC_HEADERS:
+            self.send_header(k, v)
+        super().end_headers()
+
     # ---------- helpers ----------
 
     def log_message(self, fmt, *args):
@@ -2865,11 +2900,15 @@ class Handler(BaseHTTPRequestHandler):
         if DB_MODE and rel_norm.startswith('uploads/'):
             got = db_get_upload(rel_norm.split('/', 1)[1])
             if got:
-                mime, body = got
+                _stored_mime, body = got
+                # o tipo sai dos bytes, não do que foi gravado no banco
+                mime = sniff_image(body) or 'application/octet-stream'
                 self.send_response(200)
                 self.send_header('Content-Type', mime)
                 self.send_header('Content-Length', str(len(body)))
                 self.send_header('Cache-Control', 'public, max-age=86400')
+                if mime == 'application/octet-stream':
+                    self.send_header('Content-Disposition', 'attachment')
                 self.end_headers()
                 self.wfile.write(body)
                 return
@@ -2888,7 +2927,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(500, 'erro ao ler arquivo')
 
         self.send_response(200)
-        self.send_header('Content-Type', MIME.get(ext, 'application/octet-stream'))
+        if ext == '.svg':
+            # SVG navegado direto executa script no mesmo domínio: baixa em vez de abrir
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', 'attachment')
+        else:
+            self.send_header('Content-Type', MIME.get(ext, 'application/octet-stream'))
         self.send_header('Content-Length', str(len(body)))
         if ext in ('.html', '.css', '.js', '.webmanifest'):
             self.send_header('Cache-Control', 'no-cache')
@@ -3594,11 +3638,7 @@ class Handler(BaseHTTPRequestHandler):
         if not data_url:
             return self._err(400, 'imagem vazia')
         if ',' in data_url:
-            head, data_url = data_url.split(',', 1)
-            mime = re.search(r'data:([\w/+.-]+)', head or '')
-            mime = mime.group(1) if mime else 'image/png'
-        else:
-            mime = b.get('type') or 'image/png'
+            _head, data_url = data_url.split(',', 1)
 
         try:
             raw = base64.b64decode(data_url, validate=False)
@@ -3608,7 +3648,13 @@ class Handler(BaseHTTPRequestHandler):
         if not raw or len(raw) > MAX_UPLOAD:
             return self._err(413, 'imagem muito grande (máx. 4 MB)')
 
-        ext = {'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png'}.get(mime, 'png')
+        # o tipo vem dos bytes: SVG/HTML disfarçado de imagem é recusado
+        mime = sniff_image(raw)
+        if not mime:
+            return self._err(415, 'envie uma imagem JPG, PNG, WebP ou GIF')
+
+        ext = {'image/webp': 'webp', 'image/jpeg': 'jpg',
+               'image/png': 'png', 'image/gif': 'gif'}[mime]
         name = 'p%s.%s' % (uuid.uuid4().hex[:10], ext)
         if DB_MODE:
             db_put_upload(name, mime, raw)
