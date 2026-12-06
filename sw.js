@@ -1,7 +1,7 @@
-/* Delícias do Aleff · Bolos — service worker (v28)
+/* Delícias do Aleff · Bolos — service worker (v29)
    pré-cache do app shell, cache-first com atualização em segundo plano */
 
-var CACHE = 'sc-bolos-20261206near';
+var CACHE = 'sc-bolos-20261206cheguei';
 
 var SHELL = [
   './',
@@ -113,7 +113,7 @@ self.addEventListener('push', function (e) {
     tag: d.tag || ('order-' + num),
     renotify: true,
     vibrate: [200, 100, 200],
-    requireInteraction: (!promo && (status === 3 || status === 11)) || !!d.panel,
+    requireInteraction: (!promo && (status === 3 || status === 11 || status === 12)) || !!d.panel,
     data: { url: d.url || './', num: num, status: status }
   };
   e.waitUntil(self.registration.showNotification(title, opts));

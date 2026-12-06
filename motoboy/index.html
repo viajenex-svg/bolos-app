@@ -9,7 +9,7 @@
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/motoboy/motoboy.css?v=3">
+  <link rel="stylesheet" href="/motoboy/motoboy.css?v=4">
 </head>
 <body>
 <div class="wrap">
@@ -57,6 +57,19 @@
 
     <section class="card items" id="itemsCard" hidden></section>
 
+    <section class="card chat" id="chatCard" hidden>
+      <div class="chat-head">
+        <span class="lbl">💬 Conversa com o cliente</span>
+        <span class="chat-via">pelo WhatsApp</span>
+      </div>
+      <div class="chat-list" id="chatList"></div>
+      <form class="chat-form" id="chatForm">
+        <input id="chatInput" type="text" maxlength="500" autocomplete="off"
+               placeholder="Escreva para o cliente…" aria-label="Mensagem para o cliente">
+        <button class="chat-send" id="chatSend" type="submit">Enviar</button>
+      </form>
+    </section>
+
     <section class="map-card" id="mapCard" hidden>
       <div class="map" id="map"></div>
       <div class="map-line" id="mapLine">Rota da loja até o cliente</div>
@@ -81,12 +94,15 @@
 </div>
 
 <div class="bar" id="bar" hidden>
-  <button class="btn" id="actionBtn" type="button">Iniciar entrega</button>
+  <div class="bar-in">
+    <button class="btn arrived" id="arrivedBtn" type="button" hidden>Cheguei</button>
+    <button class="btn" id="actionBtn" type="button">Iniciar entrega</button>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/motoboy/motoboy.js?v=4"></script>
+<script src="/motoboy/motoboy.js?v=5"></script>
 </body>
 </html>

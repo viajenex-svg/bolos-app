@@ -2455,6 +2455,22 @@
     alertTimer = setTimeout(function () { $('#orderAlert').hidden = true; }, 12000);
   }
 
+  /* motoboy tocou em "Cheguei": o servidor marca o pedido e o poll traz `arrived` */
+  function announceArrived(num) {
+    var o = orderByNum(num);
+    if (!o || o.arrivedShown || (Number(o.status) || 1) >= 4) return;
+    o.arrivedShown = true;
+    save();
+    if (navigator.vibrate) navigator.vibrate([220, 100, 220, 100, 220]);
+    chirp();
+    alertNum = num;
+    $('#oaTitle').textContent = 'Seu bolo chegou! 🎉';
+    $('#oaBody').textContent = 'O entregador do pedido #' + num + ' chegou ao endereço.';
+    $('#orderAlert').hidden = false;
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(function () { $('#orderAlert').hidden = true; }, 12000);
+  }
+
   $('#oaBtn').addEventListener('click', function () {
     $('#orderAlert').hidden = true;
     if (alertNum) showTrack(alertNum);
@@ -2534,6 +2550,7 @@
           if (d && d.order && d.order.cancelled) { expiredOrder(num, d.order); return; }
           if (d && d.order) applyServerStatus(num, d.order.status, d.order);
           if (d && d.order && d.order.near) announceNear(num);
+          if (d && d.order && d.order.arrived) announceArrived(num);
           next();
         })
         .catch(next); /* app offline: tenta de novo no próximo ciclo */

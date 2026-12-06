@@ -1546,6 +1546,9 @@ def public_order(o):
     if (int(o.get('status') or 1) == 3 and o.get('mode') != 'pickup'
             and o.get('nearAt')):
         out['near'] = True
+    if (int(o.get('status') or 1) == 3 and o.get('mode') != 'pickup'
+            and o.get('arrivedAt')):
+        out['arrived'] = True
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
@@ -1840,7 +1843,9 @@ def ensure_push_cfg(data=None):
 
 def _push_payload(num, status, pickup=False):
     num = str(num)
-    if status == 11:
+    if status == 12:
+        title, body = 'Seu bolo chegou! 🎉', 'O entregador do pedido #%s chegou ao endereço.' % num
+    elif status == 11:
         title, body = 'Seu pedido está a 1 minuto de você', 'O entregador do pedido #%s está chegando.' % num
     elif status == 10:
         title, body = 'Pedido cancelado', 'O pedido #%s foi cancelado. Fale com a loja se precisar.' % num
@@ -2045,7 +2050,7 @@ def _push_send_admin(payload, subs):
 
 def _push_notify(data, order, status):
     """Agenda o envio em thread daemon; nunca atrasa nem derruba a resposta."""
-    if status not in (3, 4, 9, 10, 11) or _webpush is None:
+    if status not in (3, 4, 9, 10, 11, 12) or _webpush is None:
         return
     subs = [dict(s) for s in (order.get('push_subs') or []) if s.get('endpoint')]
     if not subs or not order.get('num'):
@@ -2129,6 +2134,93 @@ def _wa_near(order, data=None):
                   % (num, status or 'sem resposta'), flush=True)
 
     threading.Thread(target=run, daemon=True).start()
+
+
+def _wa_arrived(order, data=None):
+    """Aviso único 'o bolo chegou'. Dedupe da ponte = '<num>:arrived'."""
+    if not WA_URL or not WA_TOKEN:
+        return
+    if not _wa_settings(data if data is not None else load()).get('notify'):
+        return
+    phone = str(order.get('phone') or '').replace(' ', '')
+    num = str(order.get('num') or '')
+    if not phone or not num:
+        return
+    first = str(order.get('name') or '').strip().split(' ')[0]
+    text = ('Olá' + (' ' + first if first else '') + '! Seu bolo do pedido #'
+            + num + ' chegou! O entregador está no local, pode receber. 🎉')
+
+    def run():
+        status, _ = _wa_http('POST', '/send', {'phone': phone, 'text': text,
+                                               'num': num, 'status': 'arrived'})
+        if status != 200:
+            print('  wa: aviso arrived do pedido %s não saiu (%s)'
+                  % (num, status or 'sem resposta'), flush=True)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+# ------------------------------- chat do motoboy ↔ cliente (via WhatsApp)
+
+def _phone_digits(s):
+    return re.sub(r'\D', '', str(s or ''))
+
+
+def _phone_same(order_phone, phone):
+    """Compara dígitos completos; aceita com/sem prefixo 55."""
+    a, b = _phone_digits(order_phone), _phone_digits(phone)
+    if len(a) < 8 or len(b) < 8:
+        return False
+    if a == b:
+        return True
+    aa = a[2:] if a.startswith('55') and len(a) > 10 else a
+    bb = b[2:] if b.startswith('55') and len(b) > 10 else b
+    return aa == bb
+
+
+def _active_delivery(data, phone):
+    """Pedido de entrega em andamento (status 3) deste telefone, o mais novo."""
+    ph = _phone_digits(phone)
+    if len(ph) < 8:
+        return None
+    now = int(time.time())
+    orders = data.get('orders') or []
+    for o in reversed(orders):
+        if int(o.get('status') or 1) != 3 or o.get('mode') == 'pickup':
+            continue
+        if not _phone_same(o.get('phone'), ph):
+            continue
+        d_at = int(o.get('deliveryAt') or 0)
+        if d_at and now - d_at > 12 * 3600:
+            continue
+        return o
+    # últimos 8 dígitos só quando há um único candidato na entrega
+    cands = [o for o in reversed(orders)
+             if int(o.get('status') or 1) == 3 and o.get('mode') != 'pickup'
+             and _phone_digits(o.get('phone'))[-8:] == ph[-8:]]
+    return cands[0] if len(cands) == 1 else None
+
+
+def _chat_append(num, entry, dedupe=None):
+    """Acrescenta uma bolha relendo o banco (é o que mais se aproxima de
+    uma escrita segura no blob compartilhado). Devolve o pedido ou None."""
+    with LOCK:
+        fresh = load()
+        o = next((x for x in (fresh.get('orders') or [])
+                  if str(x.get('num')) == str(num)), None)
+        if not o or int(o.get('status') or 1) != 3:
+            return None
+        chat = o.get('chat')
+        if not isinstance(chat, list):
+            chat = []
+        if dedupe and any(str(c.get('mid') or '') == str(dedupe) for c in chat):
+            return o
+        chat.append(entry)
+        if len(chat) > 150:
+            del chat[:-150]
+        o['chat'] = chat
+        save(fresh)
+        return o
 
 
 # ------------------------------------------------- aviso "a 1 minuto"
@@ -2889,6 +2981,10 @@ class Handler(BaseHTTPRequestHandler):
                     cust = rec
             return self._json({'ok': True, 'customer': cust})
 
+        if path == '/api/wa/delivery':
+            # a ponte pergunta se o telefone tem entrega em andamento
+            return self._wa_delivery(query)
+
         m = re.match(r'^/api/order/([^/]+)$', path)
         if m:
             if not rate_ok(self._ip()):
@@ -2947,9 +3043,13 @@ class Handler(BaseHTTPRequestHandler):
                 'store': str((data.get('store') or {}).get('name') or '')[:80],
                 'items': [{'name': it.get('name'), 'qty': it.get('qty')}
                           for it in (o.get('items') or [])],
+                'arrivedAt': int(o.get('arrivedAt') or 0),
             })
             out['order'] = oview
             return self._json(out)
+
+        if path == '/api/motoboy/chat':
+            return self._motoboy_chat_since(query)
 
         if path.startswith('/api/geo/'):
             if not rate_ok(self._ip()):
@@ -3312,6 +3412,15 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == '/api/motoboy/status':
             return self._motoboy_status(self._body())
+
+        if path == '/api/motoboy/arrived':
+            return self._motoboy_arrived(self._body())
+
+        if path == '/api/motoboy/chat':
+            return self._motoboy_chat_send(self._body())
+
+        if path == '/api/wa/chat-incoming':
+            return self._wa_chat_incoming(self._body())
 
         if path == '/api/upload':
             if not self._need_auth():
@@ -4388,6 +4497,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True, 'order': public_order(o)})
 
         o['status'] = want
+        if want == 3:
+            o['deliveryAt'] = int(time.time())   # a ponte usa para casar respostas do cliente
         save(data)
         _push_notify(data, o, want)       # avisa o cliente (a caminho / entregue)
         _wa_notify(o, want, thanks=True)  # entregador confirmou — manda o agradecimento
@@ -4406,6 +4517,124 @@ class Handler(BaseHTTPRequestHandler):
             ent.pop('idx', None)
         _track_save(track, data)
         return self._json({'ok': True, 'order': public_order(o)})
+
+    def _motoboy_arrived(self, b):
+        """Botão 'Cheguei': avisa o cliente uma única vez (push 12 + WhatsApp)."""
+        got = self._motoboy_order(b)
+        if not got:
+            return
+        o, _data = got
+        num = str(o.get('num'))
+        if int(o.get('status') or 1) != 3:
+            return self._err(409, 'a entrega não está em andamento')
+        if o.get('mode') == 'pickup':
+            return self._err(409, 'retirada no balcão não tem aviso de chegada')
+        with LOCK:
+            fresh = load()
+            f = next((x for x in (fresh.get('orders') or [])
+                      if str(x.get('num')) == num), None)
+            if not f or int(f.get('status') or 1) != 3:
+                return self._err(409, 'a entrega não está em andamento')
+            if f.get('arrivedAt'):
+                return self._json({'ok': True, 'already': True,
+                                   'arrivedAt': int(f.get('arrivedAt') or 0)})
+            now = int(time.time())
+            f['arrivedAt'] = now
+            save(fresh)
+        _push_notify(fresh, f, 12)        # popup no app / notificação com app fechado
+        _wa_arrived(f, fresh)             # WhatsApp "seu bolo chegou"
+        return self._json({'ok': True, 'arrivedAt': now})
+
+    def _motoboy_chat_send(self, b):
+        """Motoboy escreve no painel → bolha no pedido + WhatsApp do cliente."""
+        got = self._motoboy_order(b)
+        if not got:
+            return
+        o, _data = got
+        num = str(o.get('num'))
+        if int(o.get('status') or 1) != 3:
+            return self._err(409, 'a entrega não está em andamento')
+        text = str(b.get('text') or '').strip()
+        if not text:
+            return self._err(400, 'mensagem vazia')
+        text = text[:500]
+        phone = str(o.get('phone') or '').replace(' ', '')
+        if not phone:
+            return self._err(400, 'pedido sem telefone para WhatsApp')
+        now_ms = int(time.time() * 1000)
+        mid = '%d-%s' % (now_ms, secrets.token_hex(4))
+        entry = {'from': 'mb', 'text': text, 'at': now_ms, 'mid': mid}
+        if not _chat_append(num, entry):
+            return self._err(409, 'a entrega não está em andamento')
+        wa = 'off'
+        if WA_URL and WA_TOKEN:
+            # mesmo /send da ponte: ganha fila offline e dedupe por "chat:<mid>"
+            code, _raw = _wa_http('POST', '/send', {
+                'phone': phone, 'text': text, 'num': num,
+                'status': 'chat:' + mid}, timeout=8)
+            wa = 'ok' if code == 200 else 'fail'
+            if code != 200:
+                print('  wa: chat do pedido %s não saiu (%s)'
+                      % (num, code or 'sem resposta'), flush=True)
+        return self._json({'ok': True, 'mid': mid, 'at': now_ms,
+                           'sent': wa == 'ok', 'wa': wa})
+
+    def _motoboy_chat_since(self, query):
+        """Bolhas novas para o painel (poll de 5 s durante a entrega)."""
+        got = self._motoboy_order({
+            'num': unquote((query.get('num') or [''])[0]),
+            't': (query.get('t') or [''])[0]})
+        if not got:
+            return
+        o, _data = got
+        try:
+            since = int((query.get('since') or ['0'])[0])
+        except (TypeError, ValueError):
+            since = 0
+        chat = [c for c in (o.get('chat') or [])
+                if int(c.get('at') or 0) >= since]
+        return self._json({'ok': True, 'chat': chat[-150:],
+                           'status': int(o.get('status') or 1),
+                           'arrivedAt': int(o.get('arrivedAt') or 0)})
+
+    def _wa_delivery(self, query):
+        """A ponte pergunta: este telefone tem uma entrega em andamento?"""
+        given = str(self.headers.get('X-Wa-Token') or '')
+        if not WA_TOKEN or not hmac.compare_digest(given, WA_TOKEN):
+            return self._err(401, 'não autorizado')
+        o = _active_delivery(load(), (query.get('phone') or [''])[0])
+        if not o:
+            return self._json({'ok': True, 'active': False})
+        return self._json({'ok': True, 'active': True,
+                           'num': str(o.get('num'))})
+
+    def _wa_chat_incoming(self, b):
+        """Resposta do cliente recebida pela ponte durante uma entrega."""
+        given = str(self.headers.get('X-Wa-Token') or '')
+        if not WA_TOKEN or not hmac.compare_digest(given, WA_TOKEN):
+            return self._err(401, 'não autorizado')
+        phone = _phone_digits(b.get('phone'))
+        text = str(b.get('text') or '').strip()
+        mid = str(b.get('mid') or '')[:120]
+        num = str(b.get('num') or '')
+        if len(phone) < 8 or not text:
+            return self._json({'ok': True, 'active': False})
+        data = load()
+        o = None
+        if num:
+            o = next((x for x in (data.get('orders') or [])
+                      if str(x.get('num')) == num), None)
+        if o is None:
+            o = _active_delivery(data, phone)
+        if (not o or int(o.get('status') or 1) != 3
+                or o.get('mode') == 'pickup' or not _phone_same(o.get('phone'), phone)):
+            return self._json({'ok': True, 'active': False})
+        entry = {'from': 'cl', 'text': text[:2000],
+                 'at': int(time.time() * 1000),
+                 'mid': mid or ('cl-%d' % int(time.time() * 1000))}
+        if not _chat_append(str(o.get('num')), entry, dedupe=entry['mid']):
+            return self._json({'ok': True, 'active': False})
+        return self._json({'ok': True, 'active': True, 'num': str(o.get('num'))})
 
 
 def main():

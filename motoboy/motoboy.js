@@ -43,11 +43,15 @@
     order: null,
     status: 0,
     busy: false,
+    arrivedAt: 0,
     watchId: null,
     lastSentAt: 0,
     lastSent: null,
     lastFix: null,
     pollTimer: null,
+    chat: [],
+    lastChatAt: 0,
+    chatTimer: null,
     wake: null,
     map: null,
     layers: {},
@@ -182,14 +186,188 @@
     b.textContent = st === 3 ? 'Entregue ✓' : st >= 4 ? 'Entregue' : 'Iniciar entrega';
     b.disabled = S.busy || st >= 4;
 
+    var ab = $('arrivedBtn');
+    ab.hidden = st !== 3;
+    if (st === 3) {
+      ab.className = 'btn arrived' + (S.arrivedAt ? ' done' : '');
+      ab.textContent = S.arrivedAt ? 'Cliente avisado ✓' : 'Cheguei';
+      ab.disabled = S.busy || !!S.arrivedAt;
+    }
+
     var dot = $('liveDot');
     dot.className = 'dot' + (st === 3 ? ' on' : '');
+  }
+
+  /* ---------------- conversa com o cliente ---------------- */
+
+  function updateChatUI() {
+    var show = S.status === 3 && !!S.order && !!onlyDigits(S.order.phone);
+    $('chatCard').hidden = !show;
+    if (show) startChatPoll();
+  }
+
+  function renderChat() {
+    var box = $('chatList');
+    box.textContent = '';
+    if (!S.chat.length) {
+      var e = document.createElement('div');
+      e.className = 'chat-empty';
+      e.textContent = 'Nenhuma mensagem ainda. Escreva abaixo — o cliente recebe pelo WhatsApp.';
+      box.appendChild(e);
+      return;
+    }
+    for (var i = 0; i < S.chat.length; i++) {
+      var c = S.chat[i];
+      var b = document.createElement('div');
+      b.className = 'bubble ' + (c.from === 'mb' ? 'mb' : 'cl');
+      var t = document.createElement('span');
+      t.textContent = c.text;                 /* texto do WhatsApp nunca vira HTML */
+      b.appendChild(t);
+      if (c.from === 'mb' && c.sent === false) {
+        var f = document.createElement('span');
+        f.className = 'fail';
+        f.textContent = 'não saiu — confira o WhatsApp da loja';
+        b.appendChild(f);
+      }
+      box.appendChild(b);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function mergeChat(list) {
+    var seen = {};
+    var i, added = false;
+    for (i = 0; i < S.chat.length; i++) seen[S.chat[i].mid] = true;
+    list = list || [];
+    for (i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!c || !c.mid || seen[c.mid]) continue;
+      seen[c.mid] = true;
+      S.chat.push({
+        from: c.from === 'mb' ? 'mb' : 'cl',
+        text: String(c.text || ''),
+        at: Number(c.at) || 0,
+        mid: String(c.mid),
+        sent: true
+      });
+      added = true;
+    }
+    if (S.chat.length > 150) S.chat = S.chat.slice(-150);
+    for (i = 0; i < S.chat.length; i++) {
+      if (S.chat[i].at > S.lastChatAt) S.lastChatAt = S.chat[i].at;
+    }
+    if (added) {
+      S.chat.sort(function (a, b) { return a.at - b.at; });
+      renderChat();
+    }
+  }
+
+  function chatTick() {
+    if (!num || !tok) return;
+    apiGet('/api/motoboy/chat?num=' + encodeURIComponent(num) + '&t=' +
+           encodeURIComponent(tok) + '&since=' + (S.lastChatAt || 0))
+      .then(function (r) {
+        if (!r.data || !r.data.ok) return;
+        if (Number(r.data.status) >= 4) { finishUI(); return; }
+        if (r.data.arrivedAt && !S.arrivedAt) {
+          S.arrivedAt = Number(r.data.arrivedAt) || 0;
+          renderStatus(S.status);
+        }
+        mergeChat(r.data.chat);
+      })
+      .catch(function () {});
+  }
+
+  function startChatPoll() {
+    if (S.chatTimer) return;
+    S.chatTimer = setInterval(function () {
+      if (document.hidden || S.status !== 3) return;
+      chatTick();
+    }, 5000);
+  }
+
+  function stopChatPoll() {
+    if (S.chatTimer) { clearInterval(S.chatTimer); S.chatTimer = null; }
+  }
+
+  function sendChat(ev) {
+    if (ev) ev.preventDefault();
+    if (S.status !== 3) return;
+    var inp = $('chatInput');
+    var text = String(inp.value || '').trim();
+    if (!text) return;
+    inp.value = '';
+    var localMid = 'local-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    var item = { from: 'mb', text: text.slice(0, 500), at: Date.now(),
+                 mid: localMid, sent: true, pending: true };
+    S.chat.push(item);
+    renderChat();
+    var btn = $('chatSend');
+    btn.disabled = true;
+    apiPost('/api/motoboy/chat', { num: num, t: tok, text: text })
+      .then(function (r) {
+        btn.disabled = false;
+        item.pending = false;
+        if (r.data && r.data.ok) {
+          /* o poll pode ter trazido a versão gravada antes da resposta */
+          for (var i = 0; i < S.chat.length; i++) {
+            if (S.chat[i] !== item && S.chat[i].mid === r.data.mid) {
+              S.chat.splice(i, 1); i--;
+            }
+          }
+          item.mid = String(r.data.mid);
+          item.at = Number(r.data.at) || item.at;
+          item.sent = r.data.sent !== false;
+          if (item.at > S.lastChatAt) S.lastChatAt = item.at;
+          if (r.data.sent === false) toast('Mensagem gravada, mas não saiu no WhatsApp agora.');
+        } else {
+          item.sent = false;
+          renderChat();
+          if (r.code === 409) { toast('A entrega não está em andamento.'); refresh(); return; }
+          toast('Não consegui enviar. Confira a conexão.');
+        }
+        S.chat.sort(function (a, b) { return a.at - b.at; });
+        renderChat();
+      })
+      .catch(function () {
+        btn.disabled = false;
+        item.pending = false;
+        item.sent = false;
+        renderChat();
+        toast('Sem conexão. Tente de novo.');
+      });
+  }
+
+  function arrived() {
+    if (S.status !== 3 || S.busy || S.arrivedAt) return;
+    S.busy = true;
+    renderStatus(S.status);
+    apiPost('/api/motoboy/arrived', { num: num, t: tok })
+      .then(function (r) {
+        S.busy = false;
+        if (r.data && r.data.ok) {
+          S.arrivedAt = Number(r.data.arrivedAt) || Math.floor(Date.now() / 1000);
+          renderStatus(S.status);
+          toast(r.data.already ? 'O cliente já tinha sido avisado.'
+                               : 'Cliente avisado: o bolo chegou! 🎉');
+          return;
+        }
+        renderStatus(S.status);
+        if (r.code === 409) { toast('A entrega não está em andamento.'); refresh(); }
+        else toast('Não consegui avisar. Confira a conexão.');
+      })
+      .catch(function () {
+        S.busy = false;
+        renderStatus(S.status);
+        toast('Sem conexão. Tente de novo.');
+      });
   }
 
   function finishUI() {
     S.status = 4;
     stopAll();
     renderStatus(4);
+    $('chatCard').hidden = true;
     $('main').hidden = true;
     $('bar').hidden = true;
     $('loading').hidden = true;
@@ -236,6 +414,7 @@
     var o = d.order || {};
     var st = Number(d.status) || Number(o.status) || 1;
     S.order = o;
+    S.arrivedAt = Number(o.arrivedAt) || 0;
 
     $('errorCard').hidden = true;
     $('orderNum').hidden = false;
@@ -250,9 +429,11 @@
     $('main').hidden = false;
     $('bar').hidden = false;
     renderMap(d);
+    updateChatUI();
     if (st === 3) {
       startGps();
       startPoll();
+      chatTick();
     }
   }
 
@@ -489,6 +670,7 @@
     if (document.hidden || S.status !== 3) return;
     acquireWake();
     if (S.watchId == null) startGps();
+    chatTick();          /* mensagens que chegaram com a tela apagada */
   });
 
   window.addEventListener('pagehide', function () {
@@ -519,6 +701,8 @@
           $('bar').hidden = false;
           startGps();
           startPoll();
+          updateChatUI();
+          chatTick();
           refresh();
           return;
         }
@@ -566,16 +750,21 @@
       .then(function (r) {
         if (!r.data || !r.data.ok) return;
         var st = Number(r.data.status) || 0;
-        if (r.data.order) S.order = r.data.order;
+        if (r.data.order) {
+          S.order = r.data.order;
+          S.arrivedAt = Number(r.data.order.arrivedAt) || 0;
+        }
         if (st >= 4 && S.status !== 4) { finishUI(); return; }
         renderNav(r.data);
         renderMap(r.data);
+        renderStatus(st || S.status);
       })
       .catch(function () {});
   }
 
   function stopAll() {
     stopWatch();
+    stopChatPoll();
     if (S.pollTimer) { clearInterval(S.pollTimer); S.pollTimer = null; }
     releaseWake();
     $('gpsBox').hidden = true;
@@ -587,6 +776,8 @@
     if (S.status === 3) deliver();
     else startDelivery();
   });
+  $('arrivedBtn').addEventListener('click', arrived);
+  $('chatForm').addEventListener('submit', sendChat);
   $('gpsRetry').addEventListener('click', retryGps);
 
   boot();
