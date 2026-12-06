@@ -37,12 +37,40 @@
     { id: 'bebidas', label: 'Bebidas', short: '' }
   ];
   var catsDirty = false;
-  var CAT_ICONS = ['🎂', '🧁', '🍰', '🥧', '🍫', '🍪', '🍬', '🍮', '🍩', '🍨', '🍯', '🥮',
-                   '🧇', '🥐', '🍓', '🍦', '🍧', '🎁', '🥤', '☕', '🧊', '🥳', '🎉', '⭐'];
+
+  /* ícones das categorias — todos têm PNG 3D em icons/cats (Fluent Emoji, MIT) */
+  var CAT_ICON_GROUPS = [
+    { label: 'Bolos e doces', icons: ['🎂', '🧁', '🍰', '🥧', '🍫', '🍪', '🍬', '🍮', '🍩', '🍨',
+                                      '🍦', '🍧', '🍯', '🍭', '🍥', '🥠', '🥞', '🥮', '🧇', '🥐',
+                                      '🫙', '🎁'] },
+    { label: 'Salgados e lanches', icons: ['🥟', '🍔', '🍕', '🍟', '🌮', '🍱', '🍙', '🥖', '🥨',
+                                           '🥯', '🧀', '🍿', '🥜', '🥫', '🍅'] },
+    { label: 'Bebidas', icons: ['🥤', '☕', '🍵', '🧋', '🧃', '🧊'] },
+    { label: 'Frutas', icons: ['🍓', '🍒', '🍇', '🍑', '🍈', '🍉', '🍋'] },
+    { label: 'Festa', icons: ['🥳', '🎉', '⭐'] }
+  ];
+
+  var CAT_ICON_NAMES = {
+    '🎂': 'Bolo de aniversário', '🧁': 'Cupcake', '🍰': 'Fatia de bolo', '🥧': 'Torta',
+    '🍫': 'Chocolate', '🍪': 'Biscoito', '🍬': 'Doce', '🍮': 'Pudim', '🍩': 'Rosquinha',
+    '🍨': 'Sorvete', '🍦': 'Casquinha', '🍧': 'Raspadinha', '🍯': 'Mel', '🍭': 'Pirulito',
+    '🍥': 'Bolacha doce', '🥠': 'Biscoito da sorte', '🥞': 'Panquecas', '🥮': 'Bolinho chinês',
+    '🧇': 'Waffle', '🥐': 'Croissant', '🫙': 'Pote / bolo no pote', '🎁': 'Presente / kit',
+    '🥟': 'Salgado', '🍔': 'Hambúrguer', '🍕': 'Pizza', '🍟': 'Batata frita', '🌮': 'Taco',
+    '🍱': 'Marmita', '🍙': 'Onigiri', '🥖': 'Pão francês', '🥨': 'Pretzel',
+    '🥯': 'Rosca', '🧀': 'Queijo', '🍿': 'Pipoca', '🥜': 'Amendoim', '🥫': 'Conserva',
+    '🍅': 'Tomate', '🥤': 'Bebida', '☕': 'Café', '🍵': 'Chá', '🧋': 'Chá com pérolas',
+    '🧃': 'Suco', '🧊': 'Gelo', '🍓': 'Morango', '🍒': 'Cereja', '🍇': 'Uva',
+    '🍑': 'Pêssego', '🍈': 'Melão', '🍉': 'Melancia', '🍋': 'Limão',
+    '🥳': 'Festa', '🎉': 'Parabéns', '⭐': 'Destaque'
+  };
 
   function catIconOptions(sel) {
-    return '<option value="">Ícone</option>' + CAT_ICONS.map(function (e) {
-      return '<option value="' + e + '"' + (e === sel ? ' selected' : '') + '>' + e + '</option>';
+    return '<option value="">Ícone</option>' + CAT_ICON_GROUPS.map(function (g) {
+      return '<optgroup label="' + g.label + '">' + g.icons.map(function (e) {
+        return '<option value="' + e + '"' + (e === sel ? ' selected' : '') + '>' +
+          e + ' ' + (CAT_ICON_NAMES[e] || '') + '</option>';
+      }).join('') + '</optgroup>';
     }).join('');
   }
 

@@ -1,7 +1,7 @@
 /* Delícias do Aleff · Bolos — service worker (v30)
    pré-cache do app shell, cache-first com atualização em segundo plano */
 
-var CACHE = 'sc-bolos-20261206creme';
+var CACHE = 'sc-bolos-20261206icones53';
 
 var SHELL = [
   './',
@@ -40,6 +40,35 @@ var SHELL = [
   './icons/cats/partying_face.png',
   './icons/cats/party_popper.png',
   './icons/cats/star.png',
+  './icons/cats/lollipop.png',
+  './icons/cats/fish_cake.png',
+  './icons/cats/pancakes.png',
+  './icons/cats/bubble_tea.png',
+  './icons/cats/dumpling.png',
+  './icons/cats/cherries.png',
+  './icons/cats/grapes.png',
+  './icons/cats/peach.png',
+  './icons/cats/melon.png',
+  './icons/cats/fortune_cookie.png',
+  './icons/cats/jar.png',
+  './icons/cats/baguette.png',
+  './icons/cats/pretzel.png',
+  './icons/cats/bagel.png',
+  './icons/cats/cheese.png',
+  './icons/cats/popcorn.png',
+  './icons/cats/peanuts.png',
+  './icons/cats/hamburger.png',
+  './icons/cats/pizza.png',
+  './icons/cats/fries.png',
+  './icons/cats/taco.png',
+  './icons/cats/bento.png',
+  './icons/cats/onigiri.png',
+  './icons/cats/canned.png',
+  './icons/cats/teacup.png',
+  './icons/cats/juicebox.png',
+  './icons/cats/watermelon.png',
+  './icons/cats/lemon.png',
+  './icons/cats/tomato.png',
   './img/bolo-chocolate.webp',
   './img/bolo-morango.webp',
   './img/bolo-cenoura.webp',
