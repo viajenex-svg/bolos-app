@@ -448,12 +448,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   transition: transform .15s, box-shadow .2s;
 }
 
-/* um pastel por quadradinho — vale também para categorias criadas no painel */
-.cat-tile:nth-child(6n+2) i { background: #fbe9ef; }
-.cat-tile:nth-child(6n+3) i { background: #fdf1d7; }
-.cat-tile:nth-child(6n+4) i { background: #efe9fb; }
-.cat-tile:nth-child(6n+5) i { background: #e5f4ea; }
-.cat-tile:nth-child(6n+6) i { background: #e6effc; }
+/* todos os quadradinhos usam o creme da marca (--accent-soft) definido acima */
 
 .cat-tile i .cat-img {
   width: 48px;
