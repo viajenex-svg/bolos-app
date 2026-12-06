@@ -2408,8 +2408,15 @@
 
     var sbox = $('#dashStock');
     if (sbox) {
-      var low = state.products.filter(function (p) {
-        return p.active !== false && p.stock != null && p.stock <= 5;
+      var all = state.products || [];
+      var act = all.filter(function (p) { return p.active !== false; });
+      var pinfo = $('#dashProdInfo');
+      if (pinfo) {
+        pinfo.textContent = all.length + (all.length === 1 ? ' produto cadastrado' : ' produtos cadastrados') +
+          (act.length !== all.length ? ' · ' + act.length + ' ativo' + (act.length === 1 ? '' : 's') : '');
+      }
+      var low = act.filter(function (p) {
+        return p.stock != null && p.stock <= 5;
       }).sort(function (a, b) { return (a.stock || 0) - (b.stock || 0); });
       var sShown = low.slice(0, 6);
       sbox.innerHTML = sShown.length

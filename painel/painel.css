@@ -1652,6 +1652,7 @@ button { cursor: pointer; }
   margin-bottom: 10px;
 }
 .dash-card-head h3 { margin: 0; }
+.dash-card-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 
 .dash-orders { display: flex; flex-direction: column; gap: 10px; }
 
