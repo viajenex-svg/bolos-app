@@ -1767,12 +1767,136 @@ button { cursor: pointer; }
 }
 .qa-btn:hover { border-color: #d8c9b6; background: #FBF7F1; }
 .qa-btn:active { transform: scale(.98); }
-.qa-btn span { font-size: 22px; line-height: 1.2; }
+.qa-btn span {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  background: #F4EDE4;
+  margin-bottom: 3px;
+}
+.qa-btn[data-qa="product"] span { background: #FBE8E5; }
+.qa-btn[data-qa="pdv"] span { background: #E4F3E9; }
+.qa-btn[data-qa="avisos"] span { background: #FBF0D8; }
+.qa-btn[data-qa="live"] span { background: #E8EEF7; }
 .qa-btn b { font-size: 13px; font-weight: 650; }
 .qa-btn small { font-size: 11px; color: var(--muted); }
 
+/* refinos do Início: faturamento em destaque, tendências e gráfico */
+.dash-kpis .kpi { position: relative; overflow: hidden; }
+.dash-kpis .kpi.is-hero {
+  background: linear-gradient(135deg, #E8622C 0%, #CE4B1A 100%);
+  border-color: transparent;
+  box-shadow: 0 10px 24px -12px rgba(200, 74, 26, .55);
+}
+.dash-kpis .kpi.is-hero::after {
+  content: '🧁';
+  position: absolute;
+  right: -4px;
+  bottom: -16px;
+  font-size: 66px;
+  line-height: 1;
+  opacity: .16;
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+.dash-kpis .kpi.is-hero span { color: rgba(255, 255, 255, .85); }
+.dash-kpis .kpi.is-hero b { color: #fff; }
+.dash-kpis .kpi.is-hero small { color: rgba(255, 255, 255, .78); }
+.kpi-ico {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 16px;
+  font-style: normal;
+  opacity: .85;
+  pointer-events: none;
+}
+.kpi-trend { font-style: normal; font-weight: 700; }
+.kpi-trend.up { color: var(--green); }
+.kpi-trend.down { color: var(--red); }
+.kpi.is-hero .kpi-trend { color: #fff; }
+
+.dash-live {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 999px;
+  background: var(--green);
+  animation: dashPulse 2.2s ease-out infinite;
+  vertical-align: middle;
+}
+@keyframes dashPulse {
+  0% { box-shadow: 0 0 0 0 rgba(46, 125, 79, .4); }
+  70% { box-shadow: 0 0 0 7px rgba(46, 125, 79, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(46, 125, 79, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .dash-live { animation: none; } }
+
+.dash-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  height: 140px;
+  align-items: end;
+}
+.dcol {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.dcol .dval {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dcol .dbar {
+  display: block;
+  width: 100%;
+  max-width: 34px;
+  border-radius: 8px 8px 3px 3px;
+  background: #E8DCCD;
+  transition: height .35s ease;
+}
+.dcol.has .dbar { background: linear-gradient(180deg, #EFB595, #E1C2A8); }
+.dcol.is-today .dbar { background: linear-gradient(180deg, var(--accent), #F0935F); }
+.dcol.is-today .dval, .dcol.is-today .dlab { color: var(--accent-d); font-weight: 700; }
+.dcol .dlab {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-transform: lowercase;
+}
+
+.dash-ord { border-left: 3px solid var(--accent); }
+.dash-steps { display: flex; gap: 5px; margin-top: 8px; }
+.dash-steps i { height: 4px; flex: 1; border-radius: 999px; background: var(--line); }
+.dash-steps i.on { background: var(--accent); }
+
+.dash-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.dash-meter { display: block; height: 4px; border-radius: 999px; background: rgba(154, 107, 18, .18); overflow: hidden; }
+.dash-meter i { display: block; height: 100%; border-radius: 999px; background: #9A6B12; }
+.dash-meter.out { background: rgba(184, 57, 42, .15); }
+.dash-meter.out i { background: var(--red); }
+
 @media (max-width: 760px) {
   .dash-kpis { grid-template-columns: repeat(2, 1fr); }
+  .dash-kpis .kpi.is-hero { grid-column: span 2; }
+}
+
+@media (max-width: 560px) {
+  .dcol .dval { display: none; }
 }
 
 @media (min-width: 760px) {

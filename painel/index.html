@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261206b">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261206c">
 </head>
 <body>
 
@@ -78,12 +78,19 @@
     <section class="panel" id="tab-inicio">
       <div class="sec-head">
         <div>
-          <h2>Início</h2>
+          <h2>Início<span class="dash-live" role="img" aria-label="Atualiza sozinho" title="Atualiza sozinho"></span></h2>
           <p id="dashSub">Carregando…</p>
         </div>
       </div>
 
       <div class="kpis dash-kpis" id="dashKpis"></div>
+
+      <div class="cash-card dash-card dash-chart-card">
+        <div class="dash-card-head">
+          <div><h3>Vendas da semana</h3><small class="dash-card-sub" id="dashWeekSum"></small></div>
+        </div>
+        <div class="dash-chart" id="dashChart"></div>
+      </div>
 
       <div class="dash-grid">
         <div class="cash-card dash-card">
@@ -783,7 +790,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261206c"></script>
+<script src="/painel/painel.js?v=20261206d"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>

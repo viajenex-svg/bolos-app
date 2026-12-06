@@ -2329,6 +2329,45 @@
     };
   }
 
+  /* Últimos 7 dias (incluindo hoje), no fuso do aparelho, só com dinheiro
+     que já entrou — a mesma regra do Caixa. */
+  function weekSeries() {
+    var starts = [];
+    for (var i = 6; i >= 0; i--) {
+      var day = new Date();
+      day.setHours(0, 0, 0, 0);
+      day.setDate(day.getDate() - i);
+      starts.push(day);
+    }
+    var days = starts.map(function (day, i) {
+      return {
+        date: day,
+        today: i === starts.length - 1,
+        from: Math.floor(day.getTime() / 1000),
+        to: i === starts.length - 1 ? Infinity : Math.floor(starts[i + 1].getTime() / 1000),
+        revenue: 0,
+        count: 0
+      };
+    });
+    state.orders.forEach(function (o) {
+      if (!isReceived(o)) return;
+      var at = Number(o.createdAt) || 0;
+      for (var i = 0; i < days.length; i++) {
+        if (at >= days[i].from && at < days[i].to) {
+          days[i].revenue += Number(o.total) || 0;
+          days[i].count++;
+          break;
+        }
+      }
+    });
+    return days;
+  }
+
+  function moneyShort(v) {
+    if (v >= 1000) return 'R$ ' + String((v / 1000).toFixed(1)).replace('.', ',') + 'k';
+    return 'R$ ' + Math.round(v);
+  }
+
   function dashOrderCard(o) {
     var st = Math.min(4, Math.max(1, Number(o.status) || 1));
     var labels = o.mode === 'pickup' ? STATUS_PICKUP : STATUS;
@@ -2340,6 +2379,8 @@
       return '<li><span>' + it.qty + '× ' + esc(it.name) + '</span><b>' + money(it.unit * it.qty) + '</b></li>';
     }).join('');
     var wa = waLink(o);
+    var steps = '';
+    for (var s = 1; s <= 4; s++) steps += '<i' + (s <= st ? ' class="on"' : '') + '></i>';
     return '<article class="dash-ord" data-num="' + esc(o.num) + '">' +
       '<div class="dash-ord-head">' +
         '<div class="dash-ord-who"><b>#' + esc(o.num) + '</b>' +
@@ -2350,6 +2391,7 @@
         '</div>' +
         '<span class="dash-ord-total">' + money(o.total) + '</span>' +
       '</div>' +
+      '<div class="dash-steps" aria-hidden="true">' + steps + '</div>' +
       (items ? '<ul class="order-items">' + items + '</ul>' : '') +
       '<div class="dash-ord-foot">' +
         '<span class="dash-ord-stage">' + esc(labels[st - 1]) + '</span>' +
@@ -2374,20 +2416,67 @@
 
     var d = new Date();
     var when = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
-    sub.textContent = when.charAt(0).toUpperCase() + when.slice(1) + ' · ' +
+    var greet = d.getHours() < 12 ? 'Bom dia!' : d.getHours() < 18 ? 'Boa tarde!' : 'Boa noite!';
+    sub.textContent = greet + ' ' + when.charAt(0).toUpperCase() + when.slice(1) + ' · ' +
       (active.length
         ? active.length + (active.length === 1 ? ' pedido em andamento' : ' pedidos em andamento')
-        : 'nenhum pedido em andamento');
+        : 'tudo em dia');
 
     var t = todayTotals();
+    var week = weekSeries();
+    var yest = week[5];
+
+    /* comparação com ontem: seta verde/vermelha em vez de número solto */
+    var revHint = 'dinheiro que já entrou';
+    if (yest && yest.revenue > 0) {
+      var pct = Math.round((t.revenue - yest.revenue) / yest.revenue * 100);
+      revHint = pct === 0
+        ? '<em class="kpi-trend">= ontem</em>'
+        : '<em class="kpi-trend ' + (pct > 0 ? 'up' : 'down') + '">' +
+          (pct > 0 ? '▲' : '▼') + ' ' + Math.abs(pct) + '%</em> vs ontem';
+    }
+    var ordHint = t.open ? t.open + ' ainda em aberto' : 'todos recebidos';
+    if (yest && yest.count > 0) {
+      var dif = t.count - yest.count;
+      ordHint = dif === 0
+        ? '<em class="kpi-trend">= ontem</em>'
+        : '<em class="kpi-trend ' + (dif > 0 ? 'up' : 'down') + '">' +
+          (dif > 0 ? '+' : '−') + Math.abs(dif) + '</em> vs ontem';
+    }
+
     var kbox = $('#dashKpis');
     if (kbox) {
       kbox.innerHTML = [
-        kpi('Faturamento recebido', money(t.revenue), 'dinheiro que já entrou'),
-        kpi('Pedidos recebidos', String(t.count), t.open ? t.open + ' ainda em aberto' : 'todos recebidos'),
-        kpi('Ticket médio', money(t.ticket), 'por pedido recebido'),
-        kpi('Itens vendidos', String(t.units), 'unidades hoje')
+        kpi('Faturamento recebido', money(t.revenue), revHint, '', 'is-hero'),
+        kpi('Pedidos recebidos', String(t.count), ordHint, '🧾'),
+        kpi('Ticket médio', money(t.ticket), 'por pedido recebido', '📈'),
+        kpi('Itens vendidos', String(t.units), 'unidades hoje', '🍰')
       ].join('');
+    }
+
+    var chart = $('#dashChart');
+    if (chart) {
+      var total = week.reduce(function (s, w) { return s + w.revenue; }, 0);
+      var best = week.slice().sort(function (a, b) { return b.revenue - a.revenue; })[0];
+      var wsum = $('#dashWeekSum');
+      if (wsum) {
+        wsum.textContent = money(total) + ' nos últimos 7 dias' +
+          (best && best.revenue > 0 && !best.today
+            ? ' · melhor dia: ' + best.date.toLocaleDateString('pt-BR', { weekday: 'long' })
+            : '');
+      }
+      var max = Math.max.apply(null, week.map(function (w) { return w.revenue; }).concat([1]));
+      chart.innerHTML = week.map(function (w) {
+        var pct = w.revenue ? Math.max(6, Math.round(w.revenue / max * 76)) : 2;
+        var lab = w.today ? 'hoje' : w.date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+        var title = w.date.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'numeric' }) +
+          ' · ' + money(w.revenue) + ' · ' + w.count + (w.count === 1 ? ' pedido' : ' pedidos');
+        return '<div class="dcol' + (w.revenue ? ' has' : '') + (w.today ? ' is-today' : '') +
+          '" title="' + esc(title) + '">' +
+          (w.revenue ? '<span class="dval">' + moneyShort(w.revenue) + '</span>' : '') +
+          '<i class="dbar" style="height:' + pct + '%"></i>' +
+          '<span class="dlab">' + lab + '</span></div>';
+      }).join('');
     }
 
     var obox = $('#dashOrders');
@@ -2426,10 +2515,14 @@
       var sShown = low.slice(0, 6);
       sbox.innerHTML = sShown.length
         ? sShown.map(function (p) {
-            var tag = p.stock === 0
+            var out = p.stock === 0;
+            var tag = out
               ? '<span class="dash-tag out">Esgotado</span>'
               : '<span class="dash-tag low">Restam ' + p.stock + '</span>';
-            return '<div class="dash-row"><b>' + esc(p.name) + '</b>' + tag + '</div>';
+            var fill = out ? 100 : Math.round(Math.min(1, (Number(p.stock) || 0) / 5) * 100);
+            return '<div class="dash-row"><div class="dash-row-main"><b>' + esc(p.name) + '</b>' +
+              '<span class="dash-meter' + (out ? ' out' : '') + '">' +
+              '<i style="width:' + fill + '%"></i></span></div>' + tag + '</div>';
           }).join('') +
           (low.length > sShown.length
             ? '<button type="button" class="dash-more" data-qa="estoque">+' +
@@ -2814,8 +2907,10 @@
 
   $('#cashExport').addEventListener('click', exportCashCsv);
 
-  function kpi(label, value, hint) {
-    return '<div class="kpi"><span>' + label + '</span><b>' + value + '</b><small>' + hint + '</small></div>';
+  function kpi(label, value, hint, icon, cls) {
+    return '<div class="kpi' + (cls ? ' ' + cls : '') + '">' +
+      (icon ? '<i class="kpi-ico" aria-hidden="true">' + icon + '</i>' : '') +
+      '<span>' + label + '</span><b>' + value + '</b><small>' + hint + '</small></div>';
   }
 
   function pad(n) { return String(n).length < 2 ? '0' + n : String(n); }
