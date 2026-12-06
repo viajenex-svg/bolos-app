@@ -12,7 +12,7 @@
   var state = { store: {}, products: [], orders: [], mp: {} };
   var editing = null;          // id do produto em edição, 'new' ou null
   var editingImg = '';
-  var activeTab = 'produtos';
+  var activeTab = 'inicio';
   var pollTimer = null;
   var stockTimers = {};
   var cashPeriod = 'today';
@@ -440,12 +440,14 @@
     $('#login').hidden = true;
     $('#app').hidden = false;
     loadAll().then(function () {
-      /* recarregou a página: volta para a aba em que estava */
+      /* ?aba= manda (links de push); senão volta para a aba em que estava
+         nesta mesma sessão. Visita nova sempre abre no Início. */
       var wanted = null;
       try { wanted = new URLSearchParams(location.search).get('aba'); } catch (e) {}
-      var saved = localStorage.getItem(TAB_KEY);
-      if (wanted && $('#tab-' + wanted)) setTab(wanted);
-      else if (saved && saved !== activeTab && $('#tab-' + saved)) setTab(saved);
+      var saved = null;
+      try { saved = sessionStorage.getItem(TAB_KEY); } catch (e) {}
+      if (wanted && $('#tab-' + wanted)) setTab(wanted, true);
+      else if (saved && saved !== activeTab && $('#tab-' + saved)) setTab(saved, true);
       if (window.innerWidth > 760) $('#pinInput').blur();
     });
     initPanelPush();
@@ -478,6 +480,7 @@
       state.orders = d.orders || [];
       alertNewOrders(syncOrders(state.orders));
       renderOrders();
+      renderDashboard();
     }).catch(function () { /* silencioso */ }).then(function () {
       /* Pix em aberto: confere de 4 em 4 s para o "Pix pago" aparecer na hora */
       var pendingPix = (state.orders || []).some(function (o) {
@@ -496,6 +499,7 @@
     renderPdv();
     renderStock();
     renderOrders();
+    renderDashboard();
     renderStore();
     renderMp();
     renderCash();
@@ -593,6 +597,17 @@
     return hay.indexOf(ordQuery) >= 0;
   }
 
+  /* link de WhatsApp para avisar o cliente sobre o pedido */
+  function waLink(o) {
+    var tel = String(o.phone || '').replace(/\D/g, '');
+    if (tel.length < 10) return '';
+    var full = (tel.indexOf('55') === 0 && tel.length >= 12) ? tel : '55' + tel;
+    var first = (o.name || '').split(' ')[0];
+    var msg = 'Olá' + (first ? ' ' + first : '') + '! Seu pedido #' + o.num +
+      (o.mode === 'pickup' ? ' está pronto para retirada 🏪' : ' saiu para entrega 🛵 Já está a caminho.');
+    return 'https://wa.me/' + full + '?text=' + encodeURIComponent(msg);
+  }
+
   function renderOrders() {
     var pixList = state.orders.filter(pixPending);
     var queue = state.orders.filter(function (o) { return !pixPending(o); });
@@ -635,14 +650,7 @@
         return '<li><span>' + it.qty + '× ' + esc(it.name) + '</span><b>' + money(it.unit * it.qty) + '</b></li>';
       }).join('');
       var tel = String(o.phone || '').replace(/\D/g, '');
-      var waHref = '';
-      if (tel.length >= 10) {
-        var full = (tel.indexOf('55') === 0 && tel.length >= 12) ? tel : '55' + tel;
-        var first = (o.name || '').split(' ')[0];
-        var msg = 'Olá' + (first ? ' ' + first : '') + '! Seu pedido #' + o.num +
-          (o.mode === 'pickup' ? ' está pronto para retirada 🏪' : ' saiu para entrega 🛵 Já está a caminho.');
-        waHref = 'https://wa.me/' + full + '?text=' + encodeURIComponent(msg);
-      }
+      var waHref = waLink(o);
       var mbHref = o.mtoken
         ? location.origin + '/motoboy/?o=' + encodeURIComponent(o.num) + '&t=' + encodeURIComponent(o.mtoken)
         : '';
@@ -2274,7 +2282,7 @@
      reconstruir a aba por baixo do dono. */
   var lojaDirty = false;
 
-  function setTab(name) {
+  function setTab(name, skipLoad) {
     if (lojaDirty && name !== 'loja') {
       if (!confirm('Você tem alterações na Loja que ainda não foram salvas.\n\nSair e descartar?')) {
         return;
@@ -2282,15 +2290,177 @@
       lojaDirty = false;
     }
     activeTab = name;
-    try { localStorage.setItem(TAB_KEY, name); } catch (e) {}
+    try { sessionStorage.setItem(TAB_KEY, name); } catch (e) {}
     $$('.tab').forEach(function (b) { b.classList.toggle('is-active', b.dataset.tab === name); });
     $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
     window.scrollTo(0, 0);
     if (name === 'whatsapp') waStart(); else waStop();
     if (name === 'pedidos') pollOrders();
     else if (name === 'loja' && lojaDirty) { /* mantém as edições abertas */ }
-    else if (name !== 'whatsapp') loadAll();
+    else if (name !== 'whatsapp' && !skipLoad) loadAll();
   }
+
+  // ---------------------------------------------------------------- início
+
+  /* Totais do dia com a mesma regra do Caixa: só conta o dinheiro que
+     já entrou (isReceived). "open" são os pedidos de hoje ainda abertos. */
+  function todayTotals() {
+    var from = periodStart('today');
+    var today = state.orders.filter(function (o) {
+      return (Number(o.createdAt) || 0) >= from;
+    });
+    var paid = today.filter(isReceived);
+    var revenue = 0, units = 0;
+    paid.forEach(function (o) {
+      revenue += Number(o.total) || 0;
+      (o.items || []).forEach(function (it) { units += Number(it.qty) || 1; });
+    });
+    return {
+      revenue: revenue,
+      count: paid.length,
+      ticket: paid.length ? revenue / paid.length : 0,
+      units: units,
+      open: today.length - paid.length
+    };
+  }
+
+  function dashOrderCard(o) {
+    var st = Math.min(4, Math.max(1, Number(o.status) || 1));
+    var labels = o.mode === 'pickup' ? STATUS_PICKUP : STATUS;
+    var next = Math.min(4, st + 1);
+    var when = o.createdAt
+      ? new Date(o.createdAt * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      : (o.time || '—');
+    var items = (o.items || []).map(function (it) {
+      return '<li><span>' + it.qty + '× ' + esc(it.name) + '</span><b>' + money(it.unit * it.qty) + '</b></li>';
+    }).join('');
+    var wa = waLink(o);
+    return '<article class="dash-ord" data-num="' + esc(o.num) + '">' +
+      '<div class="dash-ord-head">' +
+        '<div class="dash-ord-who"><b>#' + esc(o.num) + '</b>' +
+          (o.name ? ' <span>' + esc(o.name) + '</span>' : '') +
+          ' <small>' + when + '</small>' +
+          (o.mode === 'pickup' ? ' <small class="pickup-tag">🏪 Retirada</small>' : '') +
+          (o.scheduled ? ' <small class="sched-tag">📅 ' + esc(fmtSched(o.scheduled)) + '</small>' : '') +
+        '</div>' +
+        '<span class="dash-ord-total">' + money(o.total) + '</span>' +
+      '</div>' +
+      (items ? '<ul class="order-items">' + items + '</ul>' : '') +
+      '<div class="dash-ord-foot">' +
+        '<span class="dash-ord-stage">' + esc(labels[st - 1]) + '</span>' +
+        (st < 4
+          ? '<button type="button" class="btn solid small" data-status="' + next + '">' + esc(labels[next - 1]) + ' →</button>'
+          : '<span class="dash-ord-done">✓ Concluído</span>') +
+        (wa ? '<a class="dash-ord-wa" href="' + wa + '" target="_blank" rel="noopener" aria-label="Avisar no WhatsApp">💬</a>' : '') +
+      '</div>' +
+      '</article>';
+  }
+
+  function renderDashboard() {
+    var sub = $('#dashSub');
+    if (!sub) return;
+
+    var active = state.orders.filter(function (o) {
+      return !pixPending(o) && o.channel !== 'pdv' && Number(o.status) < 4;
+    }).sort(function (a, b) {
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+    var pixList = state.orders.filter(pixPending);
+
+    var d = new Date();
+    var when = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+    sub.textContent = when.charAt(0).toUpperCase() + when.slice(1) + ' · ' +
+      (active.length
+        ? active.length + (active.length === 1 ? ' pedido em andamento' : ' pedidos em andamento')
+        : 'nenhum pedido em andamento');
+
+    var t = todayTotals();
+    var kbox = $('#dashKpis');
+    if (kbox) {
+      kbox.innerHTML = [
+        kpi('Faturamento recebido', money(t.revenue), 'dinheiro que já entrou'),
+        kpi('Pedidos recebidos', String(t.count), t.open ? t.open + ' ainda em aberto' : 'todos recebidos'),
+        kpi('Ticket médio', money(t.ticket), 'por pedido recebido'),
+        kpi('Itens vendidos', String(t.units), 'unidades hoje')
+      ].join('');
+    }
+
+    var obox = $('#dashOrders');
+    if (obox) {
+      var shown = active.slice(0, 6);
+      obox.innerHTML = shown.length
+        ? shown.map(dashOrderCard).join('') +
+          (active.length > shown.length
+            ? '<button type="button" class="dash-more" data-qa="pedidos">+' +
+              (active.length - shown.length) + ' em Pedidos →</button>'
+            : '')
+        : '<div class="empty-state dash-empty"><div class="ico">✅</div><b>Nada para fazer agora</b>' +
+          '<small>Os pedidos novos aparecem aqui sozinhos.</small></div>';
+    }
+
+    var pbox = $('#dashPix');
+    if (pbox) {
+      pbox.hidden = !pixList.length;
+      pbox.textContent = pixList.length
+        ? '⏳ ' + pixList.length + (pixList.length === 1 ? ' pedido aguardando' : ' pedidos aguardando') + ' Pix · ver'
+        : '';
+    }
+
+    var sbox = $('#dashStock');
+    if (sbox) {
+      var low = state.products.filter(function (p) {
+        return p.active !== false && p.stock != null && p.stock <= 5;
+      }).sort(function (a, b) { return (a.stock || 0) - (b.stock || 0); });
+      var sShown = low.slice(0, 6);
+      sbox.innerHTML = sShown.length
+        ? sShown.map(function (p) {
+            var tag = p.stock === 0
+              ? '<span class="dash-tag out">Esgotado</span>'
+              : '<span class="dash-tag low">Restam ' + p.stock + '</span>';
+            return '<div class="dash-row"><b>' + esc(p.name) + '</b>' + tag + '</div>';
+          }).join('') +
+          (low.length > sShown.length
+            ? '<button type="button" class="dash-more" data-qa="estoque">+' +
+              (low.length - sShown.length) + ' em Estoque →</button>'
+            : '')
+        : '<div class="empty-state dash-empty"><div class="ico">📦</div><b>Estoque em dia</b>' +
+          '<small>Nenhum item acabando.</small></div>';
+    }
+  }
+
+  /* muda a etapa de um pedido (usado na aba Pedidos e no Início) */
+  function setOrderStatus(num, status) {
+    return api('/api/admin/orders/' + encodeURIComponent(num), { method: 'PUT', body: { status: status } })
+      .then(function (d) {
+        state.orders = state.orders.map(function (o) {
+          return String(o.num) === String(num) ? d.order : o;
+        });
+        renderOrders();
+        renderDashboard();
+        renderCash();
+        toast('Pedido #' + num + ' → ' + (d.order && d.order.mode === 'pickup' ? STATUS_PICKUP : STATUS)[status - 1]);
+      })
+      .catch(function (err) { toast(err.message); });
+  }
+
+  $('#dashOrders').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-status]');
+    if (!btn) return;
+    var card = btn.closest('.dash-ord');
+    if (!card) return;
+    btn.disabled = true;
+    setOrderStatus(card.dataset.num, parseInt(btn.dataset.status, 10));
+  });
+
+  /* atalhos do Início: "Ver todos", "Gerenciar", ações rápidas e Pix */
+  $('#tab-inicio').addEventListener('click', function (e) {
+    var go = e.target.closest('[data-qa]');
+    if (!go) return;
+    var qa = go.getAttribute('data-qa');
+    if (qa === 'product') { $('#newProduct').click(); return; }
+    if (qa === 'live') { window.open('/pedidos/', '_blank'); return; }
+    if (qa) setTab(qa);
+  });
 
   // ---------------------------------------------------------------- caixa
 
@@ -2773,6 +2943,7 @@
       }
       renderProducts();
       renderStock();
+      renderDashboard();
       closeProduct();
       toast('Produto salvo');
     }).catch(function (e) {
@@ -2788,6 +2959,7 @@
       state.products = state.products.filter(function (x) { return x.id !== editing; });
       renderProducts();
       renderStock();
+      renderDashboard();
       closeProduct();
       toast('Produto excluído');
     }).catch(function (e) { toast(e.message); });
@@ -2976,16 +3148,7 @@
     var card = btn.closest('.order');
     var num = card.dataset.num;
     var status = parseInt(btn.dataset.status, 10);
-
-    api('/api/admin/orders/' + encodeURIComponent(num), { method: 'PUT', body: { status: status } })
-      .then(function (d) {
-        state.orders = state.orders.map(function (o) {
-          return String(o.num) === String(num) ? d.order : o;
-        });
-        renderOrders();
-        toast('Pedido #' + num + ' → ' + (d.order && d.order.mode === 'pickup' ? STATUS_PICKUP : STATUS)[status - 1]);
-      })
-      .catch(function (err) { toast(err.message); });
+    setOrderStatus(num, status);
   });
 
   $('#pixPendingList').addEventListener('click', function (e) {

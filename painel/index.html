@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261203f">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261206a">
 </head>
 <body>
 
@@ -61,7 +61,8 @@
   </header>
 
   <nav class="tabs" id="tabs">
-    <button type="button" class="tab is-active" data-tab="produtos">Produtos</button>
+    <button type="button" class="tab is-active" data-tab="inicio">Início</button>
+    <button type="button" class="tab" data-tab="produtos">Produtos</button>
     <button type="button" class="tab" data-tab="pdv">PDV</button>
     <button type="button" class="tab" data-tab="estoque">Estoque</button>
     <button type="button" class="tab" data-tab="pedidos">Pedidos <i class="dot-badge" id="ordersBadge" hidden>0</i></button>
@@ -73,8 +74,51 @@
 
   <main class="main">
 
+    <!-- INÍCIO -->
+    <section class="panel" id="tab-inicio">
+      <div class="sec-head">
+        <div>
+          <h2>Início</h2>
+          <p id="dashSub">Carregando…</p>
+        </div>
+      </div>
+
+      <div class="kpis dash-kpis" id="dashKpis"></div>
+
+      <div class="dash-grid">
+        <div class="cash-card dash-card">
+          <div class="dash-card-head">
+            <h3>Pedidos em andamento</h3>
+            <button class="btn ghost small" type="button" data-qa="pedidos">Ver todos →</button>
+          </div>
+          <div class="dash-orders" id="dashOrders"></div>
+          <button type="button" class="dash-pix" id="dashPix" data-qa="pedidos" hidden></button>
+        </div>
+
+        <div class="cash-card dash-card">
+          <div class="dash-card-head">
+            <h3>Estoque</h3>
+            <button class="btn ghost small" type="button" data-qa="estoque">Gerenciar →</button>
+          </div>
+          <div class="dash-list" id="dashStock"></div>
+        </div>
+      </div>
+
+      <div class="cash-card dash-card">
+        <div class="dash-card-head">
+          <h3>Ações rápidas</h3>
+        </div>
+        <div class="qa-grid" id="dashActions">
+          <button type="button" class="qa-btn" data-qa="product"><span>🍰</span><b>Novo produto</b><small>Adicionar ao cardápio</small></button>
+          <button type="button" class="qa-btn" data-qa="pdv"><span>🛒</span><b>Abrir PDV</b><small>Venda no balcão</small></button>
+          <button type="button" class="qa-btn" data-qa="avisos"><span>📢</span><b>Enviar aviso</b><small>Notificar os clientes</small></button>
+          <button type="button" class="qa-btn" data-qa="live"><span>📺</span><b>Pedidos ao vivo</b><small>Abrir a tela pública</small></button>
+        </div>
+      </div>
+    </section>
+
     <!-- PRODUTOS -->
-    <section class="panel" id="tab-produtos">
+    <section class="panel" id="tab-produtos" hidden>
       <div class="sec-head">
         <div>
           <h2>Cardápio</h2>
@@ -739,7 +783,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261204a"></script>
+<script src="/painel/painel.js?v=20261206a"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>
