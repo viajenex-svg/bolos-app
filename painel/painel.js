@@ -476,12 +476,17 @@
   }
 
   function pollOrders() {
+    if (!pin) return; /* deslogado: o ciclo para (não fica tentando PIN velho) */
     api('/api/admin/orders').then(function (d) {
       state.orders = d.orders || [];
       alertNewOrders(syncOrders(state.orders));
       renderOrders();
       renderDashboard();
-    }).catch(function () { /* silencioso */ }).then(function () {
+    }).catch(function (e) {
+      /* PIN trocado em outro aparelho: volta pro login e para de insistir */
+      if (e && e.status === 401) logout(true);
+    }).then(function () {
+      if (!pin) return;
       /* Pix em aberto: confere de 4 em 4 s para o "Pix pago" aparecer na hora */
       var pendingPix = (state.orders || []).some(function (o) {
         return o.pix && !o.paid && Number(o.status) < 4;

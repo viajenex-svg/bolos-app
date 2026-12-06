@@ -11,10 +11,12 @@ Só usa a biblioteca padrão. PIL é opcional (regenera ícones ao trocar o logo
 
 import base64
 import hmac
+import ipaddress
 import json
 import math
 import os
 import re
+import secrets
 import smtplib
 import threading
 import time
@@ -1600,6 +1602,16 @@ _mp_check = {}
 _mp_check_lock = threading.Lock()
 
 
+def _mp_amount_ok(pay, order):
+    """O valor aprovado tem que bater, centavo a centavo, com o total do pedido."""
+    try:
+        paid_cents = int(round(float(pay.get('transaction_amount')) * 100))
+        want_cents = int(round(float(order.get('total') or 0) * 100))
+    except (TypeError, ValueError):
+        return False
+    return paid_cents == want_cents
+
+
 def mp_verify(data, order, force=False):
     """Marca como pago se o MP já aprovou. Retorna True quando mudou.
 
@@ -1625,6 +1637,11 @@ def mp_verify(data, order, force=False):
     except Exception:
         return False
     if str(pay.get('status')) != 'approved':
+        return False
+    if not _mp_amount_ok(pay, order):
+        print('  aviso: Pix do pedido %s veio com valor %s (total %.2f) — não marcado'
+              % (order.get('num'), pay.get('transaction_amount'), float(order.get('total') or 0)),
+              flush=True)
         return False
     order['paid'] = True
     order['paidAt'] = int(time.time())
@@ -1722,8 +1739,10 @@ def mp_pix(data, order, base_url):
     if base.startswith('https://'):
         body['notification_url'] = base + '/api/mp/webhook'
     try:
+        # chave estável por pedido: se a resposta se perder e o pedido for
+        # repetido, o MP devolve a mesma cobrança em vez de criar outra
         r = _mp_call('POST', '/v1/payments', token, body,
-                     key='bolos-%s-%s' % (order.get('num'), uuid.uuid4().hex[:10]))
+                     key='bolos-%s' % order.get('num'))
     except Exception as e:
         print('  aviso: Mercado Pago recusou o Pix (%s)' % e, flush=True)
         return None
@@ -2341,11 +2360,26 @@ class Handler(BaseHTTPRequestHandler):
     def _err(self, code, msg):
         self._json({'error': msg}, code)
 
-    def _auth(self):
-        return hmac.compare_digest(str(self.headers.get('X-Pin', '')), current_pin())
+    def _ip(self):
+        """IP real do cliente atrás dos proxies do Fly/Render.
+
+        O Fly manda Fly-Client-IP (o proxy sobrescreve o que o cliente
+        mandar). Nos outros hosts, a última entrada do X-Forwarded-For é a
+        que o proxy acrescentou — as anteriores podem ter sido inventadas
+        pelo cliente. Sem proxy (teste local), fica o IP da conexão."""
+        for head in ('Fly-Client-IP', 'X-Forwarded-For'):
+            raw = str(self.headers.get(head) or '').strip()
+            for part in reversed(raw.split(',')):
+                try:
+                    return str(ipaddress.ip_address(part.strip()))
+                except ValueError:
+                    continue
+        return self.client_address[0]
 
     def _need_auth(self):
-        if not self._auth():
+        # pin_ok conta os erros por IP: o painel inteiro fica bloqueado
+        # depois de 10 PINs errados em 15 minutos (não só o /api/auth)
+        if not pin_ok(self._ip(), self.headers.get('X-Pin', '')):
             self._err(401, 'PIN incorreto')
             return False
         return True
@@ -2374,7 +2408,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({'ok': True})
 
     def _forgot_pin(self, b):
-        ip = self.client_address[0]
+        ip = self._ip()
         if not rate_ok('forgot:%s' % ip, 3, 3600):
             return self._err(429, 'muitas tentativas, aguarde uma hora')
         email = str(b.get('email') or '').strip().lower()[:120]
@@ -2388,15 +2422,22 @@ class Handler(BaseHTTPRequestHandler):
             # resposta genérica: não revela qual e-mail está cadastrado
             return self._json({'ok': True})
         store_name = str((data.get('store') or {}).get('name') or 'sua loja')
+        # PIN temporário: quem abrir o e-mail entra com ele e já troca por um
+        # PIN novo. O PIN antigo deixa de valer — o e-mail nunca é um "cofre"
+        # com a senha permanente do painel.
+        tmp_pin = '%06d' % secrets.randbelow(1000000)
         try:
             send_mail(target,
-                      'PIN do painel — %s' % store_name,
-                      'Olá!\n\nO PIN de administrador de %s é: %s\n\n'
-                      'Se não foi você quem pediu, entre no painel e troque o PIN '
-                      '(aba Loja → Segurança).\n' % (store_name, current_pin()))
+                      'PIN novo do painel — %s' % store_name,
+                      'Olá!\n\nSeu PIN temporário para entrar no painel de %s é: %s\n\n'
+                      'Entre no painel e troque por um PIN só seu '
+                      '(aba Loja → Segurança).\n\n'
+                      'Se não foi você quem pediu, troque o PIN agora: o anterior '
+                      'deixou de valer.\n' % (store_name, tmp_pin))
         except Exception as e:
             print('  aviso: falha ao enviar o PIN por e-mail (%s)' % e, flush=True)
             return self._err(502, 'não consegui enviar o e-mail agora; tente mais tarde')
+        set_pin(tmp_pin)   # só troca depois que o e-mail saiu
         return self._json({'ok': True})
 
     def _base_url(self):
@@ -2494,15 +2535,22 @@ class Handler(BaseHTTPRequestHandler):
             if not is_mine(o):
                 continue
             found = True
-            if not o.get('paid'):
-                o['paid'] = True
-                o['paidAt'] = int(time.time())
-                o['paidVia'] = 'mp'
-                if o.get('channel') == 'pdv':
-                    o['status'] = 4
-                save(data)
-                print('  Pix pago: pedido %s' % o.get('num'), flush=True)
-                _push_pix_paid(data, o)
+            if o.get('paid'):
+                break
+            if not _mp_amount_ok(pay, o):
+                print('  aviso: webhook do MP: pagamento %s com valor %s não bate com '
+                      'o pedido %s (total %.2f) — ignorado'
+                      % (pid, pay.get('transaction_amount'), o.get('num'),
+                         float(o.get('total') or 0)), flush=True)
+                break
+            o['paid'] = True
+            o['paidAt'] = int(time.time())
+            o['paidVia'] = 'mp'
+            if o.get('channel') == 'pdv':
+                o['status'] = 4
+            save(data)
+            print('  Pix pago: pedido %s' % o.get('num'), flush=True)
+            _push_pix_paid(data, o)
             break
 
         if not found:
@@ -2510,6 +2558,10 @@ class Handler(BaseHTTPRequestHandler):
             for o in data.get('cancelled_orders', []):
                 if not is_mine(o):
                     continue
+                if not _mp_amount_ok(pay, o):
+                    print('  aviso: pagamento %s não bate com o pedido cancelado %s'
+                          ' — não reabre' % (pid, o.get('num')), flush=True)
+                    break
                 o['paid'] = True
                 o['paidAt'] = int(time.time())
                 o['paidVia'] = 'mp'
@@ -2680,7 +2732,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = re.match(r'^/api/order/([^/]+)$', path)
         if m:
-            if not rate_ok(self.client_address[0]):
+            if not rate_ok(self._ip()):
                 return self._err(429, 'muitas consultas, aguarde um minuto')
             num = unquote(m.group(1))
             token = (query.get('t') or [''])[0]
@@ -2705,7 +2757,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = re.match(r'^/api/order/([^/]+)/track$', path)
         if m:
-            ip = self.client_address[0]
+            ip = self._ip()
             num = unquote(m.group(1))
             token = (query.get('t') or [''])[0]
             if not rate_ok('trk:%s:%s' % (num, str(token)[:8]), 40):
@@ -2719,7 +2771,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(self._track_view(data, o))
 
         if path == '/api/motoboy/order':
-            ip = self.client_address[0]
+            ip = self._ip()
             if not rate_ok('mb:%s' % ip):
                 return self._err(429, 'muitas consultas, aguarde um minuto')
             num = unquote((query.get('num') or [''])[0])
@@ -2741,7 +2793,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(out)
 
         if path.startswith('/api/geo/'):
-            if not rate_ok(self.client_address[0]):
+            if not rate_ok(self._ip()):
                 return self._err(429, 'muitas consultas de CEP, aguarde um minuto')
             m = re.match(r'^/api/geo/cep/([^/]+)$', path)
             if m:
@@ -2957,7 +3009,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == '/api/auth':
             b = self._body()
-            if pin_ok(self.client_address[0], b.get('pin')):
+            if pin_ok(self._ip(), b.get('pin')):
                 return self._json({'ok': True})
             return self._err(401, 'PIN incorreto')
 
@@ -3092,6 +3144,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._cancel_order(unquote(m.group(1)), self._body())
 
         if path == '/api/orders':
+            if not rate_ok('ord:%s' % self._ip(), 10, 60):
+                return self._err(429, 'muitos pedidos seguidos — aguarde um minuto')
             return self._create_order(self._body())
 
         if path == '/api/motoboy/location':
@@ -3271,7 +3325,7 @@ class Handler(BaseHTTPRequestHandler):
         """Inscrição global do aparelho do cliente (recebe avisos da loja)."""
         if _webpush is None:
             return self._err(503, 'avisos indisponíveis nesta versão')
-        if not rate_ok('bsub:%s' % self.client_address[0], 20):
+        if not rate_ok('bsub:%s' % self._ip(), 20):
             return self._err(429, 'muitas inscrições, aguarde um minuto')
         sub = _clean_sub(self._body())
         if not sub:
@@ -3298,7 +3352,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(400, 'título e mensagem são obrigatórios')
         if url and not (url.startswith('/') or url.startswith('https://')):
             return self._err(400, 'link inválido')
-        if not rate_ok('bc:%s' % self.client_address[0], 6, 60):
+        if not rate_ok('bc:%s' % self._ip(), 6, 60):
             return self._err(429, 'muitos avisos seguidos — aguarde um minuto')
         with LOCK:
             data = load()
@@ -3320,7 +3374,7 @@ class Handler(BaseHTTPRequestHandler):
         """Guarda a inscrição de push do aparelho que está com o painel aberto."""
         if _webpush is None:
             return self._err(503, 'avisos indisponíveis nesta versão')
-        if not rate_ok('apush:%s' % self.client_address[0], 20):
+        if not rate_ok('apush:%s' % self._ip(), 20):
             return self._err(429, 'muitas inscrições, aguarde um minuto')
         sub = _clean_sub(self._body())
         if not sub:
@@ -3339,7 +3393,7 @@ class Handler(BaseHTTPRequestHandler):
         """Guarda a inscrição de push do aparelho para este pedido."""
         if _webpush is None:
             return self._err(503, 'avisos indisponíveis nesta versão')
-        if not rate_ok('pweb:%s' % self.client_address[0], 30):
+        if not rate_ok('pweb:%s' % self._ip(), 30):
             return self._err(429, 'muitas inscrições, aguarde um minuto')
         token = (query.get('t') or [''])[0]
         sub = _clean_sub(self._body())
@@ -3856,7 +3910,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _cancel_order(self, num, b):
         """Cliente desistiu do Pix: cancela e some com o pedido não pago."""
-        if not rate_ok('cx:%s' % self.client_address[0], 20):
+        if not rate_ok('cx:%s' % self._ip(), 20):
             return self._err(429, 'muitas tentativas, aguarde um instante')
         data = load()
         o = next((x for x in data.get('orders', [])
