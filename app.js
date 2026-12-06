@@ -38,8 +38,38 @@
   };
   var CAT_EMOJI = ['🧁', '🍪', '🍫', '🍮', '🥐', '🍩', '🍨', '🥮', '🧇', '🍯'];
 
+  /* ícones 3D das categorias (Fluent Emoji da Microsoft, MIT) — um arquivo por emoji;
+     é a mesma lista de emojis que o painel oferece, então categoria criada lá também fica 3D */
+  var ICON3D = {
+    '🍽️': 'icons/cats/fork_and_knife_with_plate.png',
+    '🎂': 'icons/cats/birthday_cake.png',
+    '🧁': 'icons/cats/cupcake.png',
+    '🍰': 'icons/cats/shortcake.png',
+    '🥧': 'icons/cats/pie.png',
+    '🍫': 'icons/cats/chocolate_bar.png',
+    '🍪': 'icons/cats/cookie.png',
+    '🍬': 'icons/cats/candy.png',
+    '🍮': 'icons/cats/custard.png',
+    '🍩': 'icons/cats/doughnut.png',
+    '🍨': 'icons/cats/ice_cream.png',
+    '🍯': 'icons/cats/honey_pot.png',
+    '🥮': 'icons/cats/moon_cake.png',
+    '🧇': 'icons/cats/waffle.png',
+    '🥐': 'icons/cats/croissant.png',
+    '🍓': 'icons/cats/strawberry.png',
+    '🍦': 'icons/cats/soft_ice_cream.png',
+    '🍧': 'icons/cats/shaved_ice.png',
+    '🎁': 'icons/cats/wrapped_gift.png',
+    '🥤': 'icons/cats/cup_with_straw.png',
+    '☕': 'icons/cats/hot_beverage.png',
+    '🧊': 'icons/cats/ice.png',
+    '🥳': 'icons/cats/partying_face.png',
+    '🎉': 'icons/cats/party_popper.png',
+    '⭐': 'icons/cats/star.png'
+  };
+
   var CATS = [
-    { id: 'all', label: 'Tudo', icon: '🎂', svg: ICONS.grid },
+    { id: 'all', label: 'Tudo', icon: '🍽️', svg: ICONS.grid },
     { id: 'bolos', label: 'Bolos', icon: '🎂', svg: ICONS.cake },
     { id: 'fatias', label: 'Fatias', icon: '🍰', svg: ICONS.slice },
     { id: 'tortas', label: 'Tortas', icon: '🥧', svg: ICONS.tart },
@@ -49,7 +79,7 @@
   ];
 
   function setCats(list) {
-    CATS = [{ id: 'all', label: 'Tudo', icon: '🎂', svg: ICONS.grid }].concat(list.map(function (c, i) {
+    CATS = [{ id: 'all', label: 'Tudo', icon: '🍽️', svg: ICONS.grid }].concat(list.map(function (c, i) {
       var look = CAT_LOOK[c.id] || { icon: CAT_EMOJI[i % CAT_EMOJI.length], svg: ICONS.tag };
       return { id: c.id, label: c.label, short: c.short || '', icon: look.icon, svg: look.svg, emoji: c.icon || '' };
     }));
@@ -284,6 +314,8 @@
   var activeCat = 'all';
 
   function catIcon(c) {
+    var src = ICON3D[c.emoji || c.icon];
+    if (src) return '<img class="cat-img" src="' + src + '" alt="" width="128" height="128">';
     return c.emoji ? '<span class="cat-emo">' + esc(c.emoji) + '</span>'
       : '<svg viewBox="0 0 24 24" class="ico">' + c.svg + '</svg>';
   }

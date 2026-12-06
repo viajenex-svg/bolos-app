@@ -1,7 +1,7 @@
-/* Delícias do Aleff · Bolos — service worker (v29)
+/* Delícias do Aleff · Bolos — service worker (v30)
    pré-cache do app shell, cache-first com atualização em segundo plano */
 
-var CACHE = 'sc-bolos-20261206cheguei';
+var CACHE = 'sc-bolos-20261206icones';
 
 var SHELL = [
   './',
@@ -15,6 +15,31 @@ var SHELL = [
   './icons/icon-512.png',
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
+  './icons/cats/fork_and_knife_with_plate.png',
+  './icons/cats/birthday_cake.png',
+  './icons/cats/cupcake.png',
+  './icons/cats/shortcake.png',
+  './icons/cats/pie.png',
+  './icons/cats/chocolate_bar.png',
+  './icons/cats/cookie.png',
+  './icons/cats/candy.png',
+  './icons/cats/custard.png',
+  './icons/cats/doughnut.png',
+  './icons/cats/ice_cream.png',
+  './icons/cats/honey_pot.png',
+  './icons/cats/moon_cake.png',
+  './icons/cats/waffle.png',
+  './icons/cats/croissant.png',
+  './icons/cats/strawberry.png',
+  './icons/cats/soft_ice_cream.png',
+  './icons/cats/shaved_ice.png',
+  './icons/cats/wrapped_gift.png',
+  './icons/cats/cup_with_straw.png',
+  './icons/cats/hot_beverage.png',
+  './icons/cats/ice.png',
+  './icons/cats/partying_face.png',
+  './icons/cats/party_popper.png',
+  './icons/cats/star.png',
   './img/bolo-chocolate.webp',
   './img/bolo-morango.webp',
   './img/bolo-cenoura.webp',

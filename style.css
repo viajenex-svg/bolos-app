@@ -440,15 +440,30 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   display: grid;
   place-items: center;
   border-radius: 20px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-style: normal;
   font-size: 23px;
-  box-shadow: 0 10px 20px -12px rgba(232, 98, 44, .75);
-  transition: transform .15s, background .2s;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55), 0 8px 18px -15px rgba(90, 50, 20, .5);
+  transition: transform .15s, box-shadow .2s;
+}
+
+/* um pastel por quadradinho — vale também para categorias criadas no painel */
+.cat-tile:nth-child(6n+2) i { background: #fbe9ef; }
+.cat-tile:nth-child(6n+3) i { background: #fdf1d7; }
+.cat-tile:nth-child(6n+4) i { background: #efe9fb; }
+.cat-tile:nth-child(6n+5) i { background: #e5f4ea; }
+.cat-tile:nth-child(6n+6) i { background: #e6effc; }
+
+.cat-tile i .cat-img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 5px rgba(90, 50, 20, .16));
 }
 
 .cat-tile i .ico { width: 23px; height: 23px; stroke-width: 1.8; }
+.chip .cat-img { width: 18px; height: 18px; object-fit: contain; }
 .cat-emo { font-size: 24px; line-height: 1; }
 .chip .cat-emo { font-size: 16px; }
 
@@ -464,7 +479,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   color: var(--ink);
 }
 
-.cat-tile.is-on i { background: var(--ink); color: var(--accent); }
+.cat-tile.is-on i { box-shadow: 0 0 0 2.5px var(--accent), 0 10px 20px -12px rgba(232, 98, 44, .45); }
 .cat-tile.is-on b { color: var(--accent); }
 
 /* ---------------- títulos de linha ---------------- */
@@ -1821,6 +1836,7 @@ input[type="text"], input[type="search"], textarea { font-size: 16px; }
   .cat-tile { flex-basis: 64px; }
   .cat-tile i { width: 64px; height: 64px; border-radius: 17px; font-size: 20px; }
   .cat-tile i .ico { width: 21px; height: 21px; }
+  .cat-tile i .cat-img { width: 42px; height: 42px; }
   .cat-tile b { font-size: 10.5px; }
   .gcard-img img { height: 96px; }
   .gcard-body h4 { font-size: 12.5px; }
