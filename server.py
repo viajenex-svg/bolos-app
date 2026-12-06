@@ -120,6 +120,20 @@ OSRM_URL = 'https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f'
 _track_mem = None
 _route_locks = {}
 
+# aviso "a 1 minuto" — calculado no servidor, uma vez por pedido
+NEAR_ALERT = (os.environ.get('NEAR_ALERT', '1').strip().lower()
+              not in ('0', 'false', 'off', 'no'))
+NEAR_INTERVAL = 5          # varredura a cada 5 s
+NEAR_STALE_S = 90          # courier sem ping há mais que isso: ignora
+NEAR_TRIGGER_S = 72        # ~1 min + margem
+NEAR_TRIGGER_M = 200       # fallback: 200 m restantes
+NEAR_DEBOUNCE_S = 5        # exige 2 varreduras seguidas dentro do limiar
+NEAR_FALLBACK_KMH = 25     # velocidade média quando não há rota/speed
+NEAR_ROAD_FACTOR = 1.3     # linha reta → estrada (igual ao frete por km)
+_near_acts = {}            # num -> último ping visto (só nesta instância)
+_near_cand = {}            # num -> ts da 1ª varredura dentro do limiar
+_near_lock = threading.Lock()
+
 DEFAULT_DELIVERY = {
     'mode': 'fixed',            # 'fixed' (taxa da loja) | 'km' (base + por km)
     'base': 3.0,
@@ -1529,6 +1543,9 @@ def public_order(o):
                       'extras': x.get('extras') or [],
                       'note': x.get('note') or ''}
                      for x in (o.get('items') or [])]}
+    if (int(o.get('status') or 1) == 3 and o.get('mode') != 'pickup'
+            and o.get('nearAt')):
+        out['near'] = True
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
@@ -1823,7 +1840,9 @@ def ensure_push_cfg(data=None):
 
 def _push_payload(num, status, pickup=False):
     num = str(num)
-    if status == 10:
+    if status == 11:
+        title, body = 'Seu pedido está a 1 minuto de você', 'O entregador do pedido #%s está chegando.' % num
+    elif status == 10:
         title, body = 'Pedido cancelado', 'O pedido #%s foi cancelado. Fale com a loja se precisar.' % num
     elif status == 9:
         title, body = 'Pix recebido ✅', 'Pagamento do pedido #%s confirmado.' % num
@@ -2026,7 +2045,7 @@ def _push_send_admin(payload, subs):
 
 def _push_notify(data, order, status):
     """Agenda o envio em thread daemon; nunca atrasa nem derruba a resposta."""
-    if status not in (3, 4, 9, 10) or _webpush is None:
+    if status not in (3, 4, 9, 10, 11) or _webpush is None:
         return
     subs = [dict(s) for s in (order.get('push_subs') or []) if s.get('endpoint')]
     if not subs or not order.get('num'):
@@ -2086,6 +2105,146 @@ def _wa_notify(order, status, thanks=True):
             time.sleep(1.5)             # pequena pausa entre as duas mensagens
 
     threading.Thread(target=run, daemon=True).start()
+
+
+def _wa_near(order, data=None):
+    """Aviso único 'a 1 minuto'. Dedupe da ponte = '<num>:near'."""
+    if not WA_URL or not WA_TOKEN:
+        return
+    if not _wa_settings(data if data is not None else load()).get('notify'):
+        return
+    phone = str(order.get('phone') or '').replace(' ', '')
+    num = str(order.get('num') or '')
+    if not phone or not num:
+        return
+    first = str(order.get('name') or '').strip().split(' ')[0]
+    text = ('Olá' + (' ' + first if first else '') + '! Seu pedido #' + num
+            + ' está a 1 minuto de você. Já está chegando!')
+
+    def run():
+        status, _ = _wa_http('POST', '/send', {'phone': phone, 'text': text,
+                                               'num': num, 'status': 'near'})
+        if status != 200:
+            print('  wa: aviso near do pedido %s não saiu (%s)'
+                  % (num, status or 'sem resposta'), flush=True)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+# ------------------------------------------------- aviso "a 1 minuto"
+# Uma thread varre as entregas ativas e, quando o motoboy está a ~1 min do
+# destino, avisa uma única vez: push + WhatsApp e a marca `nearAt` no pedido
+# (o app do cliente vê `near` no poll e mostra o popup).
+
+def _near_remaining(ent, courier, dest):
+    """Segundos e metros restantes até o destino; None se não dá para estimar."""
+    route = ent.get('route') or {}
+    coords = route.get('coords') or []
+    dist = int(route.get('distanceM') or 0)
+    n = len(coords) - 1
+    if n > 0 and dist > 0:
+        idx = max(0, min(int(ent.get('idx') or 0), n))
+        prog = idx / float(n)
+        rem_m = dist * (1.0 - prog)
+        dur = int(route.get('durationS') or 0)
+        rem_s = (dur * (1.0 - prog) if dur > 0
+                 else rem_m / (NEAR_FALLBACK_KMH * 1000.0 / 3600.0))
+        return rem_m, rem_s
+    try:
+        d_km = haversine_km(float(courier['lat']), float(courier['lon']),
+                            float(dest[0]), float(dest[1]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    rem_m = d_km * 1000.0 * NEAR_ROAD_FACTOR
+    try:
+        spd = float(courier.get('speed') or 0)   # km/h (o motoboy envia assim)
+    except (TypeError, ValueError):
+        spd = 0
+    if spd < 5 or spd > 80:
+        spd = NEAR_FALLBACK_KMH
+    return rem_m, rem_m / (spd * 1000.0 / 3600.0)
+
+
+def _near_fire(num):
+    """Grava a marca (uma vez) e dispara WhatsApp + push; o app vê no poll."""
+    fresh = load()                      # relê para reduzir janela de sobrescrita
+    o = next((x for x in (fresh.get('orders') or [])
+              if str(x.get('num')) == str(num)), None)
+    if (not o or int(o.get('status') or 1) != 3
+            or o.get('mode') == 'pickup' or o.get('nearAt')):
+        return
+    now = int(time.time())
+    o['nearAt'] = now
+    save(fresh)
+    track = _track_all()
+    ent = _track_ent(track, num, True)
+    ent['nearAt'] = now
+    _track_save(track, fresh)
+    print('  near: pedido %s a 1 minuto (avisando o cliente)' % num, flush=True)
+    _push_notify(fresh, o, 11)
+    _wa_near(o, fresh)
+    with _near_lock:
+        _near_acts.pop(str(num), None)
+        _near_cand.pop(str(num), None)
+
+
+def _near_scan():
+    with _near_lock:
+        if not _near_acts:
+            return                      # nenhuma entrega ativa: não toca no banco
+    data = load()
+    track = _track_all()
+    now = int(time.time())
+    keep = set()
+    for o in data.get('orders') or []:
+        num = str(o.get('num'))
+        if int(o.get('status') or 1) != 3 or o.get('mode') == 'pickup':
+            continue
+        keep.add(num)
+        if o.get('nearAt'):
+            continue
+        ent = _track_ent(track, num)
+        if not ent:
+            continue
+        c = ent.get('courier')
+        if (not isinstance(c, dict)
+                or now - int(c.get('updatedAt') or 0) > NEAR_STALE_S):
+            _near_cand.pop(num, None)
+            continue
+        dest = order_dest(o)
+        if not dest:
+            continue
+        rem = _near_remaining(ent, c, dest)
+        if not rem:
+            _near_cand.pop(num, None)
+            continue
+        rem_m, rem_s = rem
+        if rem_s <= NEAR_TRIGGER_S or rem_m <= NEAR_TRIGGER_M:
+            first = _near_cand.get(num)
+            if first is None:
+                with _near_lock:
+                    _near_cand[num] = now
+                continue                # 1ª varredura: só marca o candidato
+            if now - first >= NEAR_DEBOUNCE_S:
+                _near_fire(num)
+        else:
+            _near_cand.pop(num, None)
+    with _near_lock:
+        for num in list(_near_acts):
+            if num not in keep or now - _near_acts[num] > 300:
+                _near_acts.pop(num, None)
+        for num in list(_near_cand):
+            if num not in keep:
+                _near_cand.pop(num, None)
+
+
+def _near_watcher():
+    while True:
+        try:
+            _near_scan()
+        except Exception as e:
+            print('  near: falha na varredura: %s' % e, flush=True)
+        time.sleep(NEAR_INTERVAL)
 
 
 def _wa_http(method, path, body=None, timeout=10):
@@ -4203,6 +4362,9 @@ class Handler(BaseHTTPRequestHandler):
             ent['idx'] = idx
         ent['updatedAt'] = now
         _track_save(track, data)
+        if o.get('mode') != 'pickup':
+            with _near_lock:
+                _near_acts[num] = now   # mantém a varredura do aviso ativa
         n = len(coords) - 1
         return self._json({'ok': True, 'updatedAt': now, 'idx': idx,
                            'progress': round(idx / float(n), 4) if n > 0 else 0})
@@ -4256,6 +4418,8 @@ def main():
 
     if WA_URL and WA_TOKEN:
         threading.Thread(target=_wa_sync_cfg, daemon=True).start()
+    if NEAR_ALERT:
+        threading.Thread(target=_near_watcher, daemon=True).start()
 
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     print('')
