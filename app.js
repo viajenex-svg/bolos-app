@@ -157,7 +157,7 @@
   var DELIVERY = { cep: '', km: null, fee: null, source: 'fixed', tooFar: false, loading: false };
   var DELIVERY_CFG = { mode: 'fixed' };
   var geoFeeCache = {};
-  var COUPONS = { BOLO10: 0.1, FESTA15: 0.15 };
+  var COUPONS = { BOLO10: 0.1, FESTA15: 0.15, ALEFF10: 0.1 };
 
   var DAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
@@ -172,7 +172,7 @@
     addresses: [],
     addr: { id: '', title: 'Casa', name: '', cep: '', street: '', district: '', city: '',
             state: '', number: '', complement: '', phone: '',
-            text: 'Rua das Brasas, 128 — Centro' },
+            text: '' },
     pay: 'pix',
     notif: true
   };
@@ -1183,7 +1183,7 @@
     }
     if (!pickup) {
       $('#coAddrTitle').textContent = store.addr.title;
-      $('#coAddrText').textContent = store.addr.text;
+      $('#coAddrText').textContent = store.addr.text || 'Definir endereço';
     }
 
     $$('#coWhen .co-mode').forEach(function (b) {
@@ -2642,9 +2642,12 @@
     var nome = customerName();
     $('#profileName').textContent = nome || 'Seu perfil';
     $('#profileAvatar').textContent = nome ? nome.charAt(0).toUpperCase() : '?';
-    $('#profileAddr').textContent = store.addr.text;
+    $('#profileAddr').textContent = store.addr.text || 'Definir endereço';
     $('#statOrders').textContent = String(store.orders.length);
     $('#statFavs').textContent = String(store.favs.length);
+    var rs = 0, rn = 0;
+    PRODUCTS.forEach(function (p) { if (p.rating) { rs += Number(p.rating); rn++; } });
+    $('#statRate').textContent = rn ? (rs / rn).toFixed(1).replace('.', ',') : '—';
 
     var favs = store.favs.map(product).filter(Boolean);
     $('#favList').innerHTML = favs.length
@@ -2864,7 +2867,7 @@
 
   $('#locBtn').addEventListener('click', function () {
     openAddressSheet(function () {
-      $('#locLabel').textContent = store.addr.text.split('—')[0].trim();
+      $('#locLabel').textContent = store.addr.text ? store.addr.text.split('—')[0].trim() : 'Entregar em';
     });
   });
 
@@ -3084,8 +3087,8 @@
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
 
-  $('#locLabel').textContent = store.addr.text.split('—')[0].trim();
-  $('#profileAddr').textContent = store.addr.text;
+  $('#locLabel').textContent = store.addr.text ? store.addr.text.split('—')[0].trim() : 'Entregar em';
+  $('#profileAddr').textContent = store.addr.text || 'Definir endereço';
   $('#notifToggle').checked = store.notif !== false;
   /* Nada de cardápio/banner de exemplo: espera o /api/menu e renderiza uma vez
      (applyMenu chama renderHome/renderPromos). O catch do refreshMenu cobre offline. */

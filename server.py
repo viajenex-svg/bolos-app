@@ -438,7 +438,7 @@ DEFAULT = {
         'hoursAuto': False,
         'schedule': [dict(d) for d in DEFAULT_SCHEDULE],
         'sched': dict(DEFAULT_SCHED),
-        'address': 'Rua das Brasas, 128 — Centro',
+        'address': 'Recife — PE',
         'originCep': '',
         'originLat': None,
         'originLon': None,
@@ -1073,7 +1073,9 @@ def banner_products(st, bans=None):
     """Banners com preço > 0 também viram produto da categoria escolhida."""
     out = []
     for b in (bans if isinstance(bans, list) else banners_cfg(st)):
-        if b.get('active') is False or not b.get('price'):
+        # banner só vira produto quando tem nome de produto: banner puramente
+        # visual (só imagem/tag) com preço não pode poluir o cardápio
+        if b.get('active') is False or not b.get('price') or not b.get('pname'):
             continue
         name = b.get('pname') or b.get('title') or b.get('tag') or b.get('off') or 'Promoção'
         out.append({

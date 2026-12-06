@@ -46,7 +46,7 @@
         "to": "19:00"
       }
     ],
-    "address": "Rua das Brasas, 128 — Centro",
+    "address": "Recife — PE",
     "originCep": "",
     "originLat": null,
     "originLon": null,
@@ -70,7 +70,7 @@
         "active": true,
         "goto": "bebidas",
         "ar": 2.153,
-        "price": 26.0,
+        "price": 0.0,
         "id": "feito-no-dia"
       },
       {
@@ -84,7 +84,7 @@
         "active": true,
         "goto": "bebidas",
         "ar": 2.157,
-        "price": 9.0,
+        "price": 0.0,
         "id": "banner"
       },
       {
@@ -98,7 +98,7 @@
         "active": true,
         "goto": "bolos",
         "ar": 2.157,
-        "price": 9.0,
+        "price": 0.0,
         "id": "banner-2"
       }
     ],
@@ -140,7 +140,7 @@
       },
       {
         "id": "sach-catchup-maionese",
-        "label": "Sachê ( catchup maionese)",
+        "label": "Sachê (catchup e maionese)",
         "price": 0.0
       }
     ],
@@ -164,7 +164,7 @@
     "coupons": {
       "BOLO10": 0.1,
       "FESTA15": 0.15,
-      "ALEF10": 0.1
+      "ALEFF10": 0.1
     },
     "popular": [
       "bolo-morango"
@@ -217,7 +217,7 @@
   "products": [
     {
       "id": "bolo-choco",
-      "name": "TRIO FATIA DE MARACUJA COM CHOCOLATE",
+      "name": "Trio Fatia de Maracujá com Chocolate",
       "cat": "bebidas",
       "price": 17.0,
       "rating": 4.9,
@@ -273,8 +273,8 @@
     {
       "id": "redvelvet",
       "name": "Red Velvet",
-      "cat": "bebidas",
-      "price": 0.0,
+      "cat": "bolos",
+      "price": 20.0,
       "rating": 5.0,
       "time": "Encomenda · 1 dia",
       "kcal": 0,
@@ -291,7 +291,7 @@
     {
       "id": "fatia-choco",
       "name": "Fatia de Chocolate",
-      "cat": "bebidas",
+      "cat": "fatias",
       "price": 14.9,
       "rating": 4.9,
       "time": "30–40 min",
@@ -309,7 +309,7 @@
     {
       "id": "fatia-morango",
       "name": "Fatia de Morango",
-      "cat": "bebidas",
+      "cat": "fatias",
       "price": 16.9,
       "rating": 4.8,
       "time": "30–40 min",
@@ -324,8 +324,8 @@
     },
     {
       "id": "torta-limao",
-      "name": "Guaraná antártica",
-      "cat": "bebidas-2",
+      "name": "Torta de Limão",
+      "cat": "tortas",
       "price": 18.9,
       "rating": 4.8,
       "time": "30–40 min",
@@ -343,12 +343,12 @@
     {
       "id": "torta-maracuja",
       "name": "Torta de Maracujá",
-      "cat": "bebidas",
+      "cat": "tortas",
       "price": 20.0,
       "rating": 4.7,
       "time": "30–40 min",
       "kcal": 350,
-      "tag": "Mas pedido",
+      "tag": "Mais pedido",
       "img": "uploads/p088dc39a1d.webp",
       "active": true,
       "stock": 20,
@@ -395,7 +395,7 @@
     {
       "id": "kit-festa",
       "name": "Kit Festa 20 pessoas",
-      "cat": "fatias",
+      "cat": "kits",
       "price": 249.0,
       "rating": 4.9,
       "time": "Encomenda · 2 dias",
@@ -429,7 +429,7 @@
     {
       "id": "refri",
       "name": "Refrigerante lata",
-      "cat": "doces",
+      "cat": "bebidas-2",
       "price": 6.0,
       "rating": 4.5,
       "time": "20–30 min",
@@ -444,7 +444,7 @@
     },
     {
       "id": "bolo-de-lim-o-com-amora",
-      "name": "Bolo de limão com amora",
+      "name": "Trio Bolo de Limão com Amora",
       "cat": "bebidas",
       "price": 20.0,
       "rating": 4.8,
