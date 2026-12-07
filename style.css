@@ -1037,6 +1037,33 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .track-hero h2 { font-family: var(--display); font-size: clamp(19px, 5.4vw, 21px); font-weight: 600; }
 .track-hero p { font-size: 13px; color: var(--muted); margin-top: 2px; }
 
+.track-code {
+  text-align: center;
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius);
+  padding: 14px 16px 15px;
+  margin: 0 0 18px;
+}
+.track-code[hidden] { display: none; }
+.track-code-lbl {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent-dark);
+}
+.track-code b {
+  display: block;
+  margin-top: 4px;
+  font-size: 38px;
+  letter-spacing: .3em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.track-code small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+
 .timeline { position: relative; padding-left: 26px; margin: 0 4px 20px; }
 
 .timeline::before {

@@ -1529,8 +1529,23 @@ def _token_eq(given, expected):
         return False
 
 
-def public_order(o):
-    """Pedido sem tokens — só o que o cliente e o motoboy podem ver."""
+def new_delivery_code():
+    """Código de 4 dígitos que o cliente informa ao motoboy ao receber."""
+    return '%04d' % secrets.randbelow(10000)
+
+
+def ensure_delivery_code(o):
+    """Pedido de entrega antigo (de antes do recurso) ganha código na hora."""
+    if o.get('mode') != 'pickup' and not o.get('deliveryCode'):
+        o['deliveryCode'] = new_delivery_code()
+    return str(o.get('deliveryCode') or '')
+
+
+def public_order(o, hide_code=False):
+    """Pedido sem tokens — só o que o cliente e o motoboy podem ver.
+
+    O código de entrega só aparece para o cliente (hide_code=True no painel
+    do motoboy: é ele quem tem que perguntar o código, não ler na tela)."""
     out = {'num': o.get('num'), 'status': o.get('status') or 1,
            'time': o.get('time'), 'createdAt': o.get('createdAt'),
            'subtotal': o.get('subtotal'), 'discount': o.get('discount') or 0,
@@ -1551,6 +1566,10 @@ def public_order(o):
     if (int(o.get('status') or 1) == 3 and o.get('mode') != 'pickup'
             and o.get('arrivedAt')):
         out['arrived'] = True
+    code = str(o.get('deliveryCode') or '')
+    if (code and not hide_code and int(o.get('status') or 1) >= 3
+            and o.get('mode') != 'pickup'):
+        out['deliveryCode'] = code
     pix = o.get('pix')
     if pix and not o.get('paid'):
         out['pix'] = {'copy': pix.get('copy'), 'qr': pix.get('qr')}
@@ -1843,7 +1862,7 @@ def ensure_push_cfg(data=None):
         return cfg
 
 
-def _push_payload(num, status, pickup=False):
+def _push_payload(num, status, pickup=False, code=''):
     num = str(num)
     if status == 12:
         title, body = 'Seu bolo chegou! 🎉', 'O entregador do pedido #%s chegou ao endereço.' % num
@@ -1861,6 +1880,8 @@ def _push_payload(num, status, pickup=False):
         title, body = 'Encomenda pronta! 🏪', 'Seu pedido #%s já pode ser retirado na loja.' % num
     else:
         title, body = 'Saiu para entrega! 🛵', 'Seu pedido #%s está a caminho.' % num
+    if code and not pickup and status in (3, 12):
+        body += ' Código de entrega: %s.' % code
     return {'title': title, 'body': body, 'tag': 'order-%s' % num,
             'url': './?pedido=%s' % quote(num), 'num': num, 'status': status}
 
@@ -2059,7 +2080,8 @@ def _push_notify(data, order, status):
         return
     threading.Thread(target=_push_send, daemon=True,
                      args=(str(order.get('num')), status, subs,
-                           order.get('mode') == 'pickup')).start()
+                           order.get('mode') == 'pickup',
+                           str(order.get('deliveryCode') or ''))).start()
 
 
 # ----------------------------------------------------------------- whatsapp
@@ -2074,7 +2096,12 @@ def _wa_texts(order, status, thanks=True):
     hi = 'Olá' + (' ' + first if first else '') + '! '
     if status == 3:
         tail = ' está pronto para retirada' if pickup else ' saiu para entrega, já está a caminho.'
-        return [hi + 'Seu pedido #' + num + tail]
+        out = [hi + 'Seu pedido #' + num + tail]
+        code = str(order.get('deliveryCode') or '')
+        if code and not pickup:
+            out.append('Código de entrega do pedido #' + num + ': ' + code +
+                       '. Informe ao entregador quando receber.')
+        return out
     if status == 4:
         tail = ' foi retirado. Obrigado!' if pickup else ' foi entregue. Bom apetite!'
         out = [hi + 'Seu pedido #' + num + tail]
@@ -2151,6 +2178,9 @@ def _wa_arrived(order, data=None):
     first = str(order.get('name') or '').strip().split(' ')[0]
     text = ('Olá' + (' ' + first if first else '') + '! Seu bolo do pedido #'
             + num + ' chegou! O entregador está no local, pode receber. 🎉')
+    code = str(order.get('deliveryCode') or '')
+    if code:
+        text += ' Código de entrega: ' + code + '.'
 
     def run():
         status, _ = _wa_http('POST', '/send', {'phone': phone, 'text': text,
@@ -2449,13 +2479,13 @@ def _wa_sync_cfg():
         time.sleep(15)
 
 
-def _push_send(num, status, subs, pickup=False):
+def _push_send(num, status, subs, pickup=False, code=''):
     if _webpush is None:
         return
     cfg = ensure_push_cfg()
     if not cfg:
         return
-    payload = json.dumps(_push_payload(num, status, pickup), ensure_ascii=False)
+    payload = json.dumps(_push_payload(num, status, pickup, code), ensure_ascii=False)
     priv = _vapid_der(cfg.get('private'))
     gone = []
     sent = 0
@@ -3038,8 +3068,9 @@ class Handler(BaseHTTPRequestHandler):
             if not o or not _token_eq(token, o.get('mtoken')):
                 return self._err(404, 'link inválido ou expirado')
             out = self._track_view(data, o)
-            oview = public_order(o)
+            oview = public_order(o, hide_code=True)
             oview.update({
+                'codeRequired': bool(o.get('deliveryCode')) and o.get('mode') != 'pickup',
                 'phone': o.get('phone'), 'pay': o.get('pay'),
                 'cashReceived': o.get('cashReceived') or 0, 'change': o.get('change') or 0,
                 'store': str((data.get('store') or {}).get('name') or '')[:80],
@@ -3488,6 +3519,8 @@ class Handler(BaseHTTPRequestHandler):
                             return self._err(400, 'status inválido')
                         new = st
                         o['status'] = st
+                        if st == 3:
+                            ensure_delivery_code(o)   # aviso "a caminho" leva o código
                     # pagamento na entrega (dinheiro/cartão): o operador confirma
                     # que o cliente pagou — o caixa passa a contar o pedido
                     if b.get('paid') is True and not o.get('paid'):
@@ -4137,8 +4170,9 @@ class Handler(BaseHTTPRequestHandler):
             'name': str(b.get('name') or '')[:60],
             'phone': re.sub(r'\D', '', str(b.get('phone') or ''))[:13],
             'token': uuid.uuid4().hex[:16],
-            # retirada na loja não tem link de motoboy
+            # retirada na loja não tem link de motoboy nem código de entrega
             'mtoken': '' if mode == 'pickup' else uuid.uuid4().hex[:16],
+            'deliveryCode': '' if mode == 'pickup' else new_delivery_code(),
             'mode': mode,
             'cep': '' if mode == 'pickup' else (geo.get('cep') or cep),
             'km': geo.get('km'),
@@ -4496,10 +4530,19 @@ class Handler(BaseHTTPRequestHandler):
         if want < cur:
             return self._err(409, 'o pedido já está em outra etapa')
         if want == cur:
-            return self._json({'ok': True, 'order': public_order(o)})
+            return self._json({'ok': True, 'order': public_order(o, hide_code=True)})
+
+        # entregar exige o código que o cliente recebeu (WhatsApp + acompanhamento)
+        if want == 4 and o.get('mode') != 'pickup' and o.get('deliveryCode'):
+            if not rate_ok('mbcode:%s' % num[:12], 10):
+                return self._err(429, 'muitas tentativas de código — aguarde um minuto')
+            if not hmac.compare_digest(str(b.get('code') or '').strip(),
+                                       str(o.get('deliveryCode'))):
+                return self._err(400, 'código de entrega incorreto')
 
         o['status'] = want
         if want == 3:
+            ensure_delivery_code(o)
             o['deliveryAt'] = int(time.time())   # a ponte usa para casar respostas do cliente
         save(data)
         _push_notify(data, o, want)       # avisa o cliente (a caminho / entregue)
@@ -4518,7 +4561,7 @@ class Handler(BaseHTTPRequestHandler):
             ent.pop('courier', None)   # posição some ao entregar
             ent.pop('idx', None)
         _track_save(track, data)
-        return self._json({'ok': True, 'order': public_order(o)})
+        return self._json({'ok': True, 'order': public_order(o, hide_code=True)})
 
     def _motoboy_arrived(self, b):
         """Botão 'Cheguei': avisa o cliente uma única vez (push 12 + WhatsApp)."""

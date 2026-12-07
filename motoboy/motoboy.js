@@ -43,6 +43,7 @@
     order: null,
     status: 0,
     busy: false,
+    codeRequired: false,   /* servidor exige o código de 4 dígitos para entregar */
     arrivedAt: 0,
     watchId: null,
     lastSentAt: 0,
@@ -415,6 +416,7 @@
     var st = Number(d.status) || Number(o.status) || 1;
     S.order = o;
     S.arrivedAt = Number(o.arrivedAt) || 0;
+    S.codeRequired = !!o.codeRequired;
 
     $('errorCard').hidden = true;
     $('orderNum').hidden = false;
@@ -719,19 +721,70 @@
 
   function deliver() {
     if (S.busy) return;
+    if (S.codeRequired) { openCodeModal(); return; }
     if (!window.confirm('Confirmar que a entrega foi concluída?')) return;
+    sendDeliver('');
+  }
+
+  /* --------- popup do código de entrega --------- */
+
+  function openCodeModal() {
+    var inp = $('codeInput');
+    inp.value = '';
+    $('codeErr').hidden = true;
+    $('codeSubmit').disabled = false;
+    var tel = onlyDigits(S.order && S.order.phone);
+    if (tel) { $('codeCall').href = 'tel:' + tel; $('codeCall').hidden = false; }
+    else $('codeCall').hidden = true;
+    $('codeModal').hidden = false;
+    setTimeout(function () { try { inp.focus(); } catch (e) {} }, 80);
+  }
+
+  function closeCodeModal() { $('codeModal').hidden = true; }
+
+  function showCodeErr(msg) {
+    var e = $('codeErr');
+    e.textContent = msg;
+    e.hidden = false;
+    var inp = $('codeInput');
+    inp.value = '';
+    try { inp.focus(); } catch (err) {}
+  }
+
+  function submitCode() {
+    if (S.busy) return;
+    var code = onlyDigits($('codeInput').value);
+    if (code.length !== 4) { showCodeErr('Digite os 4 números do código.'); return; }
+    sendDeliver(code);
+  }
+
+  function sendDeliver(code) {
+    if (S.busy) return;
     S.busy = true;
     renderStatus(S.status);
-    apiPost('/api/motoboy/status', { num: num, t: tok, status: 4 })
+    $('codeSubmit').disabled = true;
+    apiPost('/api/motoboy/status', { num: num, t: tok, status: 4, code: code })
       .then(function (r) {
         S.busy = false;
-        if (r.data && r.data.ok) { finishUI(); return; }
+        $('codeSubmit').disabled = false;
+        if (r.data && r.data.ok) { closeCodeModal(); finishUI(); return; }
         renderStatus(S.status);
-        if (r.code === 409) { load(); return; }
+        if (r.code === 400) {
+          if ($('codeModal').hidden) openCodeModal();
+          showCodeErr((r.data && r.data.error) || 'Código incorreto. Confira com o cliente.');
+          return;
+        }
+        if (r.code === 429) {
+          if ($('codeModal').hidden) openCodeModal();
+          showCodeErr('Muitas tentativas. Espere um minuto e tente de novo.');
+          return;
+        }
+        if (r.code === 409) { closeCodeModal(); load(); return; }
         toast('Não consegui marcar. Confira a conexão.');
       })
       .catch(function () {
         S.busy = false;
+        $('codeSubmit').disabled = false;
         renderStatus(S.status);
         toast('Sem conexão. Tente de novo.');
       });
@@ -753,6 +806,7 @@
         if (r.data.order) {
           S.order = r.data.order;
           S.arrivedAt = Number(r.data.order.arrivedAt) || 0;
+          S.codeRequired = !!r.data.order.codeRequired;
         }
         if (st >= 4 && S.status !== 4) { finishUI(); return; }
         renderNav(r.data);
@@ -779,6 +833,14 @@
   $('arrivedBtn').addEventListener('click', arrived);
   $('chatForm').addEventListener('submit', sendChat);
   $('gpsRetry').addEventListener('click', retryGps);
+  $('codeSubmit').addEventListener('click', submitCode);
+  $('codeCancel').addEventListener('click', closeCodeModal);
+  $('codeInput').addEventListener('input', function () {
+    this.value = onlyDigits(this.value).slice(0, 4);
+  });
+  $('codeInput').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); submitCode(); }
+  });
 
   boot();
 })();

@@ -1746,6 +1746,16 @@
     $('#trackCancel').hidden = !!order.paid || intStatus(order) >= 2;
   }
 
+  /* código que o cliente informa ao entregador (só aparece a caminho) */
+  function renderTrackCode(order) {
+    var box = $('#trackCode');
+    if (!box) return;
+    var code = String((order && order.deliveryCode) || '').replace(/\D/g, '');
+    var on = !!(code && order.mode !== 'pickup' && intStatus(order) === 3);
+    box.hidden = !on;
+    if (on) $('#trackCodeNum').textContent = code;
+  }
+
   /* desistiu do Pix: cancela no servidor e tira o pedido do histórico local */
   /* Pix venceu sem pagamento (ou a loja cancelou): o servidor tira o pedido
      da fila e o poll avisa aqui — limpa a tela e o histórico local */
@@ -1857,6 +1867,7 @@
     $('#trackNum').textContent = '#' + order.num;
     $('#trackTotal').textContent = brl(order.total);
     renderTrackPix(order);
+    renderTrackCode(order);
     $('#tlTime').textContent = order.time;
 
     /* retirada muda os textos do trajeto; agendado ganha faixa com a data */
@@ -2163,6 +2174,7 @@
       $('#trackEta').textContent = pickup ? 'Retirado — obrigado!' : 'Entregue — bom apetite!';
       $$('.track-pulse span')[0].style.background = 'var(--green)';
     }
+    renderTrackCode(o);
     syncTrackView();
   }
 
@@ -2567,6 +2579,15 @@
         }
       }
       if (current === 'track' && $('#trackNum').textContent === '#' + num) renderTrackPix(o);
+    }
+    if (info && info.deliveryCode !== undefined) {
+      var dcode = String(info.deliveryCode || '').replace(/\D/g, '');
+      if (dcode && dcode !== String(o.deliveryCode || '')) {
+        o.deliveryCode = dcode;
+        save();
+      }
+      /* o código pode chegar com o status já em "a caminho" */
+      if (current === 'track' && $('#trackNum').textContent === '#' + num) renderTrackCode(o);
     }
     var st = Math.min(4, Math.max(1, Number(raw) || 1));
     var prev = Number(o.status) || 1;
