@@ -2972,6 +2972,30 @@
   /* ---------------- cardápio e loja vindos do painel ---------------- */
 
   function applyMenu(d) {
+    /* limpeza remota: o painel mudou o identificador de reset — apaga no aparelho
+       o histórico de pedidos, o nome e os endereços salvos (cliente começa do zero) */
+    var resetId = d && d.reset ? String(d.reset) : '';
+    var seenReset = '';
+    try { seenReset = localStorage.getItem('sc-reset-id') || ''; } catch (e) {}
+    if (resetId && resetId !== seenReset) {
+      Object.keys(orderPolls).forEach(stopOrderPoll);
+      try { sessionStorage.removeItem(NAV_KEY); } catch (e) {}
+      store.orders = [];
+      store.customer = '';
+      store.addresses = [];
+      store.cart = [];
+      store.coupon = null;
+      store.addr = { id: '', title: 'Casa', name: '', cep: '', street: '',
+                     district: '', city: '', state: '', number: '',
+                     complement: '', phone: '', text: '' };
+      save();
+      $('#locLabel').textContent = 'Entregar em';
+      $('#profileAddr').textContent = 'Definir endereço';
+      renderBadge();
+      if (current === 'track') go('home');
+      try { localStorage.setItem('sc-reset-id', resetId); } catch (e) {}
+    }
+
     if (d.store) {
       var s = d.store;
       if (s.name) STORE.name = s.name;

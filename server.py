@@ -934,7 +934,10 @@ def public_menu(data):
     have_ids = {p['id'] for p in products}
     store['suggest'] = [pid for pid in suggest_cfg(st) if pid in have_ids]
     store['pixAuto'] = mp_public(data).get('on') is True
-    return {'store': store, 'products': products, 'ts': int(time.time())}
+    # identificador de limpeza: quando muda, o app apaga no aparelho o
+    # histórico de pedidos, o nome e os endereços salvos do cliente
+    return {'store': store, 'products': products,
+            'reset': data.get('reset_id') or '', 'ts': int(time.time())}
 
 
 # ----------------------------------------------------------------- geo/frete
