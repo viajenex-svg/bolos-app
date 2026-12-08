@@ -8,7 +8,7 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
   <script src="/painel/theme.js?v=20261208a"></script>
-  <link rel="stylesheet" href="/painel/painel.css?v=20261208a">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261208c">
 </head>
 <body>
 
@@ -45,8 +45,11 @@
 <!-- ============ APP ============ -->
 <div class="app" id="app" hidden>
 
+  <div class="menu-scrim" id="menuScrim" aria-hidden="true"></div>
+
   <header class="top">
     <div class="brand">
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="tabs">☰</button>
       <img id="brandLogo" src="/icons/icon-192.png" alt="">
       <div class="brand-txt">
         <b id="brandName">Delícias do Aleff · Bolos</b>
@@ -65,15 +68,21 @@
   </header>
 
   <nav class="tabs" id="tabs">
-    <button type="button" class="tab is-active" data-tab="inicio"><span class="tico" aria-hidden="true">🏠</span>Início</button>
-    <button type="button" class="tab" data-tab="produtos"><span class="tico" aria-hidden="true">🍰</span>Produtos</button>
-    <button type="button" class="tab" data-tab="pdv"><span class="tico" aria-hidden="true">🛒</span>PDV</button>
-    <button type="button" class="tab" data-tab="estoque"><span class="tico" aria-hidden="true">📦</span>Estoque</button>
-    <button type="button" class="tab" data-tab="pedidos"><span class="tico" aria-hidden="true">🧾</span>Pedidos <i class="dot-badge" id="ordersBadge" hidden>0</i></button>
-    <button type="button" class="tab" data-tab="caixa"><span class="tico" aria-hidden="true">💰</span>Caixa</button>
-    <button type="button" class="tab" data-tab="avisos"><span class="tico" aria-hidden="true">📢</span>Avisos</button>
-    <button type="button" class="tab" data-tab="loja"><span class="tico" aria-hidden="true">🏪</span>Loja</button>
-    <button type="button" class="tab" data-tab="whatsapp"><span class="tico" aria-hidden="true">💬</span>WhatsApp</button>
+    <div class="tabs-head">
+      <span class="tabs-title">Menu</span>
+      <button class="side-toggle" id="sideToggle" type="button" aria-pressed="false" title="Recolher menu">
+        <span id="sideToggleIco" aria-hidden="true">«</span>
+      </button>
+    </div>
+    <button type="button" class="tab is-active" data-tab="inicio" data-tip="Início"><span class="tico" aria-hidden="true">🏠</span><span class="tlabel">Início</span></button>
+    <button type="button" class="tab" data-tab="produtos" data-tip="Produtos"><span class="tico" aria-hidden="true">🍰</span><span class="tlabel">Produtos</span></button>
+    <button type="button" class="tab" data-tab="pdv" data-tip="PDV"><span class="tico" aria-hidden="true">🛒</span><span class="tlabel">PDV</span></button>
+    <button type="button" class="tab" data-tab="estoque" data-tip="Estoque"><span class="tico" aria-hidden="true">📦</span><span class="tlabel">Estoque</span></button>
+    <button type="button" class="tab" data-tab="pedidos" data-tip="Pedidos"><span class="tico" aria-hidden="true">🧾</span><span class="tlabel">Pedidos</span> <i class="dot-badge" id="ordersBadge" hidden>0</i></button>
+    <button type="button" class="tab" data-tab="caixa" data-tip="Caixa"><span class="tico" aria-hidden="true">💰</span><span class="tlabel">Caixa</span></button>
+    <button type="button" class="tab" data-tab="avisos" data-tip="Avisos"><span class="tico" aria-hidden="true">📢</span><span class="tlabel">Avisos</span></button>
+    <button type="button" class="tab" data-tab="loja" data-tip="Loja"><span class="tico" aria-hidden="true">🏪</span><span class="tlabel">Loja</span></button>
+    <button type="button" class="tab" data-tab="whatsapp" data-tip="WhatsApp"><span class="tico" aria-hidden="true">💬</span><span class="tlabel">WhatsApp</span></button>
   </nav>
 
   <main class="main">
@@ -794,7 +803,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261208a"></script>
+<script src="/painel/painel.js?v=20261208c"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>

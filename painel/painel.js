@@ -475,6 +475,8 @@
     pin = '';
     clearTimeout(pollTimer);
     $('#app').hidden = true;
+    $('#app').classList.remove('menu-open');
+    document.body.classList.remove('menu-lock');
     $('#login').hidden = false;
     if (!silent) toast('Saiu do painel');
     setTimeout(function () { $('#pinInput').focus(); }, 50);
@@ -2328,6 +2330,63 @@
     if (!b) return;
     setTab(b.dataset.tab);
   });
+
+  /* Menu lateral: no PC o rail recolhe/expande e guarda a preferência;
+     no celular o ☰ abre uma gaveta deslizante que fecha ao escolher
+     uma aba, tocar no fundo ou apertar Esc. */
+  (function sideMenu() {
+    var app = $('#app'), tabs = $('#tabs'), btn = $('#sideToggle'), ico = $('#sideToggleIco');
+    var openBtn = $('#menuBtn'), scrim = $('#menuScrim');
+    if (!app || !tabs) return;
+
+    var isDesktop = window.matchMedia('(min-width: 1000px)');
+
+    var SIDE_KEY = 'bolos.side.min';
+    var min = false;
+    try { min = localStorage.getItem(SIDE_KEY) === '1'; } catch (e) {}
+
+    function apply(m) {
+      min = m;
+      app.classList.toggle('side-min', m);
+      if (btn) {
+        btn.setAttribute('aria-pressed', m ? 'true' : 'false');
+        btn.title = m ? 'Expandir menu' : 'Recolher menu';
+        btn.setAttribute('aria-label', btn.title);
+      }
+      if (ico) ico.textContent = m ? '»' : '«';
+      try { localStorage.setItem(SIDE_KEY, m ? '1' : '0'); } catch (e) {}
+    }
+    apply(min);
+
+    function openMenu() {
+      app.classList.add('menu-open');
+      document.body.classList.add('menu-lock');
+      if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
+    }
+    function closeMenu() {
+      app.classList.remove('menu-open');
+      document.body.classList.remove('menu-lock');
+      if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    if (openBtn) openBtn.addEventListener('click', openMenu);
+    if (scrim) scrim.addEventListener('click', closeMenu);
+
+    /* botão do cabeçalho do menu: recolhe no PC, fecha no celular */
+    if (btn) btn.addEventListener('click', function () {
+      if (isDesktop.matches) apply(!min); else closeMenu();
+    });
+
+    tabs.addEventListener('click', function (e) {
+      if (e.target.closest('.tab')) closeMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && app.classList.contains('menu-open')) closeMenu();
+    });
+    if (isDesktop.addEventListener) isDesktop.addEventListener('change', function (ev) {
+      if (ev.matches) closeMenu();
+    });
+  })();
 
   /* A aba Loja tem formulários longos; trocar de aba não pode jogar fora o
      que ainda não foi salvo. Marcamos "sujo" ao editar e só descartamos com
