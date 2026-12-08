@@ -1,7 +1,7 @@
-/* Delícias do Aleff · Bolos — service worker (v33)
+/* Delícias do Aleff · Bolos — service worker (v34)
    pré-cache do app shell, cache-first com atualização em segundo plano */
 
-var CACHE = 'sc-bolos-20261208reset';
+var CACHE = 'sc-bolos-20261208icone';
 
 var SHELL = [
   './',
@@ -11,10 +11,11 @@ var SHELL = [
   './manifest.webmanifest',
   './privacidade/',
   './privacidade/index.html',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/maskable-512.png',
-  './icons/apple-touch-icon.png',
+  './icons/icon-192.png?v=icone20261208',
+  './icons/icon-512.png?v=icone20261208',
+  './icons/maskable-512.png?v=icone20261208',
+  './icons/monochrome-512.png?v=icone20261208',
+  './icons/apple-touch-icon.png?v=icone20261208',
   './icons/cats/fork_and_knife_with_plate.png',
   './icons/cats/birthday_cake.png',
   './icons/cats/cupcake.png',

@@ -8,16 +8,17 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FDF6EF",
+  "background_color": "#E8622C",
   "theme_color": "#FDF6EF",
   "categories": ["food", "shopping", "lifestyle"],
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/icon-192.png?v=icone20261208", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png?v=icone20261208", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png?v=icone20261208", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/monochrome-512.png?v=icone20261208", "sizes": "512x512", "type": "image/png", "purpose": "monochrome" }
   ],
   "shortcuts": [
-    { "name": "Cardápio", "short_name": "Cardápio", "url": "./#menu", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Carrinho", "short_name": "Carrinho", "url": "./#cart", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Cardápio", "short_name": "Cardápio", "url": "./#menu", "icons": [{ "src": "icons/icon-192.png?v=icone20261208", "sizes": "192x192" }] },
+    { "name": "Carrinho", "short_name": "Carrinho", "url": "./#cart", "icons": [{ "src": "icons/icon-192.png?v=icone20261208", "sizes": "192x192" }] }
   ]
 }
