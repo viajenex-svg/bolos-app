@@ -9,7 +9,7 @@
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="/icons/icon-192.png?v=icone20261208">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/motoboy/motoboy.css?v=5">
+  <link rel="stylesheet" href="/motoboy/motoboy.css?v=6">
 </head>
 <body>
 <div class="wrap">
@@ -19,6 +19,7 @@
       <span class="dot" id="liveDot"></span>
       <b id="brandName">Delícias do Aleff</b>
       <span class="num" id="orderNum" hidden></span>
+      <a class="back" id="backDay" href="#" hidden aria-label="Voltar para minhas entregas">↩</a>
     </div>
     <span class="pill" id="statusPill">…</span>
   </header>
@@ -31,6 +32,24 @@
     <p id="errMsg">Peça um link novo no painel da loja.</p>
     <a class="ghost" href="/painel/">Abrir painel</a>
   </div>
+
+  <section class="day" id="dayView" hidden>
+    <div class="day-hero">
+      <div>
+        <div class="lbl">Motoboy parceiro</div>
+        <h1 id="dayName">Minhas entregas</h1>
+      </div>
+      <button class="online" id="onlineBtn" type="button">Ficar online</button>
+    </div>
+    <p class="day-sub" id="daySub">Assim que a loja te chamar, o pedido aparece aqui.</p>
+    <div class="day-list" id="dayList"></div>
+    <div class="day-foot">
+      <a class="day-install" id="dayInstall" href="/motoboy/app/motoboy.apk">📲 Instalar o app Android</a>
+      <a class="day-install" id="dayConfig" href="#" hidden>⚙ Trocar o link deste app</a>
+      <span class="day-note" id="dayNote">No navegador o GPS só fica ativo com esta página aberta.
+        O app Android mantém o GPS e os avisos com a tela apagada.</span>
+    </div>
+  </section>
 
   <main id="main" hidden>
 
@@ -120,6 +139,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/motoboy/motoboy.js?v=6"></script>
+<script src="/motoboy/motoboy.js?v=7"></script>
 </body>
 </html>

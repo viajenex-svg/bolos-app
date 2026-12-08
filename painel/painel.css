@@ -649,6 +649,70 @@ body.menu-lock { overflow: hidden; }
   font-weight: 600;
 }
 .mb-copy:hover { background: var(--bg); }
+
+/* motoboys parceiros */
+.courier-line .courier-pick {
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mb-call {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.mb-call:hover { background: var(--accent-d); border-color: var(--accent-d); }
+.courier-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--accent-soft, var(--bg));
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+}
+.courier-wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.courier-wa:hover { background: var(--bg); }
+.couriers { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; max-width: 620px; }
+.courier-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2, var(--input-bg));
+}
+.courier-row.off { opacity: .62; }
+.courier-who b { display: block; font-size: 14px; }
+.courier-who small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.courier-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.courier-acts .order-del { padding: 6px 10px; }
+.courier-app { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .order-del {
   border: 1px solid var(--red-line);
   background: var(--input-bg);

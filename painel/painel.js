@@ -29,7 +29,7 @@
     sync();
   })();
 
-  var state = { store: {}, products: [], orders: [], mp: {} };
+  var state = { store: {}, products: [], orders: [], mp: {}, couriers: [], courierOn: false };
   var editing = null;          // id do produto em edição, 'new' ou null
   var editingImg = '';
   var activeTab = 'inicio';
@@ -166,6 +166,7 @@
         if (!r.ok) {
           var e = new Error(d.error || ('erro ' + r.status));
           e.status = r.status;
+          e.body = d;
           throw e;
         }
         return d;
@@ -511,6 +512,8 @@
       state.products = d.products || [];
       state.orders = d.orders || [];
       state.mp = d.mp || {};
+      state.couriers = d.couriers || [];
+      state.courierOn = !!(d.courier_cfg && d.courier_cfg.on);
       state.appDevices = d.appDevices || 0;
       state.broadcastLog = d.broadcast_log || [];
       cashLog = d.cash || [];
@@ -557,6 +560,7 @@
     renderDashboard();
     renderStore();
     renderMp();
+    renderCouriers();
     renderCash();
     renderBroadcast();
   }
@@ -717,6 +721,36 @@
       }).join('');
       var disc = Number(o.discount) || 0;
       var who = String(o.name || '').trim();
+
+      /* Motoboys parceiros: escolher + chamar (o link por pedido continua
+         aparecendo logo acima, para quem preferir o jeito antigo). */
+      var courierBox = '';
+      if (state.courierOn && !isPdv && o.mode !== 'pickup' && st < 4) {
+        var assigned = o.courier && o.courier.id;
+        var actives = (state.couriers || []).filter(function (c) { return c.active !== false; });
+        var courierTag = assigned
+          ? '<span class="courier-tag">🛵 ' + esc(o.courier.name) +
+            (Number(o.courierCalls) > 1 ? ' · ' + o.courierCalls + '×' : '') + '</span>'
+          : '';
+        var waFallback = assigned ? courierWaHref(o.courier, o.num) : '';
+        var pick = '';
+        if (actives.length) {
+          var curId = assigned || (actives.length === 1 ? actives[0].id : '');
+          var cOpts = (assigned ? '' : '<option value="">Escolher…</option>') +
+            actives.map(function (c) {
+              return '<option value="' + esc(c.id) + '"' + (c.id === curId ? ' selected' : '') + '>' +
+                esc(c.name) + '</option>';
+            }).join('');
+          pick = '<select class="courier-pick" data-cpick="' + esc(o.num) + '" aria-label="Entregador">' + cOpts + '</select>' +
+            '<button type="button" class="mb-call" data-call="' + esc(o.num) + '">🛵 ' +
+            (assigned ? 'Chamar de novo' : 'Chamar motoboy') + '</button>';
+        }
+        if (pick || courierTag || waFallback) {
+          courierBox = '<div class="mb-line courier-line">' + pick + courierTag +
+            (waFallback ? '<a class="courier-wa" href="' + esc(waFallback) + '" target="_blank" rel="noopener">📱 Cobrar no WhatsApp</a>' : '') +
+            '</div>';
+        }
+      }
       return '<article class="order' + (st === 1 && !isPdv ? ' new' : '') + '" data-num="' + esc(o.num) + '">' +
         '<div class="order-head">' +
         '<div><b>#' + esc(o.num) + '</b>' +
@@ -744,6 +778,7 @@
           '<a class="mb-link" href="' + esc(mbHref) + '" target="_blank" rel="noopener">🛵 Link do motoboy</a>' +
           '<button type="button" class="mb-copy" data-copy="' + esc(mbHref) + '">Copiar link</button>' +
           '</div>' : '') +
+        courierBox +
         '<div class="status-btns">' + btns +
           (isPdv && st === 4 ? '<span class="pdv-done">✓ Venda concluída</span>' : '') +
           (isPdv && !o.paid
@@ -979,6 +1014,183 @@
         toast('Token do Mercado Pago removido');
       })
       .catch(function (e) { toast(e.message); });
+  });
+
+  /* ------------------------------------------------------------- motoboys */
+
+  /* Entregadores parceiros: cadastro, link permanente e app Android.
+     O toggle liga o botão "Chamar motoboy" nos pedidos; o link por pedido
+     (gerado na criação) continua igual. */
+
+  var courierApkVer = false;    // versão do APK consultada uma vez
+
+  function phonePretty(d) {
+    d = String(d || '').replace(/\D/g, '');
+    if (d.length === 13) return '+' + d.slice(0, 2) + ' (' + d.slice(2, 4) + ') ' + d.slice(4, 9) + '-' + d.slice(9);
+    if (d.length === 11) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
+    if (d.length === 10) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6);
+    return d;
+  }
+
+  function courierWaHref(c, num) {
+    var d = String((c && c.phone) || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (d.length <= 11) d = '55' + d;
+    var first = String((c && c.name) || '').split(' ')[0];
+    var msg = num
+      ? 'Olá' + (first ? ' ' + first : '') + '! O pedido #' + num + ' está pronto para retirada na loja.'
+      : '';
+    return 'https://wa.me/' + d + (msg ? '?text=' + encodeURIComponent(msg) : '');
+  }
+
+  function renderCouriers() {
+    var on = $('#courierOn');
+    if (!on) return;
+    on.checked = !!state.courierOn;
+    var box = $('#courierList');
+    var list = state.couriers || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="fee-hint">Nenhum entregador cadastrado ainda.</div>';
+    } else {
+      box.innerHTML = list.map(function (c) {
+        var link = c.link ? location.origin + c.link : '';
+        var wa = courierWaHref(c, '');
+        return '<div class="courier-row' + (c.active === false ? ' off' : '') + '" data-cid="' + esc(c.id) + '">' +
+          '<div class="courier-who"><b>' + esc(c.name) + '</b>' +
+            '<small>' + esc(phonePretty(c.phone)) +
+            (c.hasPush ? ' · 🔔 avisos ativos' : ' · sem avisos ainda') + '</small>' +
+          '</div>' +
+          '<div class="courier-acts">' +
+          (link ? '<button type="button" class="mb-copy" data-ccopy="' + esc(link) + '">🔗 Copiar link</button>' : '') +
+          (wa ? '<a class="courier-wa" href="' + esc(wa) + '" target="_blank" rel="noopener">📱 WhatsApp</a>' : '') +
+          '<button type="button" class="mb-copy" data-crot="' + esc(c.id) + '" title="Gera um link novo e invalida o antigo">🔄 Novo link</button>' +
+          '<button type="button" class="mb-copy" data-ctog="' + esc(c.id) + '">' +
+            (c.active === false ? '✅ Ativar' : '⏸ Desativar') + '</button>' +
+          '<button type="button" class="order-del" data-cdel="' + esc(c.id) + '" aria-label="Excluir entregador">🗑</button>' +
+          '</div></div>';
+      }).join('');
+    }
+
+    if (!courierApkVer) {
+      courierApkVer = true;
+      fetch('/motoboy/app/version.json', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (v) {
+          if (!v) return;
+          var tag = $('#courierApkVer');
+          if (tag) tag.textContent = 'versão ' + v.version +
+            (v.size ? ' · ' + Math.round(v.size / 1024) + ' KB' : '');
+          var a = $('#courierApk');
+          if (a && v.sha256) a.title = 'sha256 ' + v.sha256;
+        })
+        .catch(function () { /* APK ainda não publicado */ });
+    }
+  }
+
+  $('#courierOn').addEventListener('change', function () {
+    var btn = $('#courierOn');
+    var want = btn.checked;
+    btn.disabled = true;
+    api('/api/admin/couriers/config', { method: 'POST', body: { on: want } })
+      .then(function (d) {
+        state.courierOn = !!(d && d.on);
+        btn.checked = state.courierOn;
+        renderOrders();
+        toast(state.courierOn ? 'Motoboys parceiros ligados' : 'Motoboys parceiros desligados');
+      })
+      .catch(function (e) { btn.checked = !want; toast(e.message); })
+      .then(function () { btn.disabled = false; });
+  });
+
+  $('#courierAdd').addEventListener('click', function () {
+    var name = $('#courierName').value.trim();
+    var phone = $('#courierPhone').value.replace(/\D/g, '');
+    if (name.length < 2) { toast('Informe o nome do entregador'); $('#courierName').focus(); return; }
+    if (phone.length < 10 || phone.length > 13) { toast('Telefone inválido — use DDD + número'); $('#courierPhone').focus(); return; }
+    var btn = $('#courierAdd');
+    btn.disabled = true;
+    api('/api/admin/couriers', { method: 'POST', body: { name: name, phone: phone } })
+      .then(function (d) {
+        state.couriers.push(d.courier);
+        $('#courierName').value = '';
+        $('#courierPhone').value = '';
+        renderCouriers();
+        renderOrders();
+        toast('Entregador ' + d.courier.name + ' cadastrado — copie o link e mande para ele');
+      })
+      .catch(function (e) { toast(e.message); })
+      .then(function () { btn.disabled = false; });
+  });
+
+  $('#courierList').addEventListener('click', function (e) {
+    var copyB = e.target.closest('[data-ccopy]');
+    if (copyB) {
+      copyText(copyB.dataset.ccopy)
+        .then(function () { toast('Link do entregador copiado'); })
+        .catch(function (err) { toast(err.message); });
+      return;
+    }
+
+    var rotB = e.target.closest('[data-crot]');
+    if (rotB) {
+      if (!confirm('Gerar um link novo?\n\nO link antigo para de funcionar na hora (o app dele vai pedir o link de novo).')) return;
+      rotB.disabled = true;
+      api('/api/admin/couriers/' + encodeURIComponent(rotB.dataset.crot), { method: 'PUT', body: { rotate: true } })
+        .then(function (d) {
+          state.couriers = state.couriers.map(function (c) { return c.id === d.courier.id ? d.courier : c; });
+          renderCouriers();
+          toast('Link novo gerado — mande para o entregador');
+        })
+        .catch(function (err) { toast(err.message); })
+        .then(function () { rotB.disabled = false; });
+      return;
+    }
+
+    var togB = e.target.closest('[data-ctog]');
+    if (togB) {
+      var cur = state.couriers.filter(function (c) { return c.id === togB.dataset.ctog; })[0];
+      if (!cur) return;
+      togB.disabled = true;
+      api('/api/admin/couriers/' + encodeURIComponent(cur.id), { method: 'PUT', body: { active: !(cur.active !== false) } })
+        .then(function (d) {
+          state.couriers = state.couriers.map(function (c) { return c.id === d.courier.id ? d.courier : c; });
+          renderCouriers();
+          renderOrders();
+          toast(d.courier.active !== false ? cur.name + ' ativado' : cur.name + ' desativado — não recebe novas chamadas');
+        })
+        .catch(function (err) { toast(err.message); })
+        .then(function () { togB.disabled = false; });
+      return;
+    }
+
+    var delB = e.target.closest('[data-cdel]');
+    if (delB) {
+      var dc = state.couriers.filter(function (c) { return c.id === delB.dataset.cdel; })[0];
+      if (!dc || !confirm('Excluir o entregador ' + dc.name + '?')) return;
+      delB.disabled = true;
+      var rm = function (force) {
+        return api('/api/admin/couriers/' + encodeURIComponent(dc.id) + (force ? '?force=1' : ''), { method: 'DELETE' }).then(function () {
+          state.couriers = state.couriers.filter(function (c) { return c.id !== dc.id; });
+          renderCouriers();
+          renderOrders();
+          toast(dc.name + ' removido');
+        }).catch(function (err) {
+          if (err.status === 409 && err.body && (err.body.activeOrders || []).length) {
+            var nums = err.body.activeOrders.join(', #');
+            if (confirm('Esse entregador ainda tem pedido(s) em andamento: #' + nums +
+                        '.\n\nRemover mesmo assim? O link de cada pedido continua funcionando.')) {
+              return rm(true);
+            }
+            delB.disabled = false;
+            return;
+          }
+          delB.disabled = false;
+          toast(err.message);
+        });
+      };
+      rm(false);
+      return;
+    }
   });
 
   function renderStore() {
@@ -3298,6 +3510,36 @@
       return;
     }
 
+    var callBtn = e.target.closest('[data-call]');
+    if (callBtn) {
+      var cnum = callBtn.dataset.call;
+      var ccard = callBtn.closest('.order');
+      var cpick = ccard ? ccard.querySelector('[data-cpick]') : null;
+      var cid = cpick ? cpick.value : '';
+      if (!cid) { toast('Escolha o entregador'); return; }
+      callBtn.disabled = true;
+      api('/api/admin/orders/' + encodeURIComponent(cnum) + '/call', {
+        method: 'POST', body: { courierId: cid }
+      }).then(function (d) {
+        state.orders.forEach(function (o) {
+          if (String(o.num) !== String(cnum)) return;
+          o.courier = d.courier;
+          o.courierAt = Math.floor(Date.now() / 1000);
+          o.courierCalls = (Number(o.courierCalls) || 0) + 1;
+        });
+        renderOrders();
+        var who = (d.courier && d.courier.name) || 'o entregador';
+        var msg = '#' + cnum + ' chamado para ' + who;
+        if (d.notified) msg += ' — aviso enviado no celular';
+        else if (d.waUrl) msg += ' — sem aviso no app; use o WhatsApp';
+        toast(msg);
+      }).catch(function (err) {
+        callBtn.disabled = false;
+        toast(err.message);
+      });
+      return;
+    }
+
     var copyBtn = e.target.closest('[data-copy]');
     if (copyBtn) {
       copyText(copyBtn.dataset.copy)
@@ -3457,11 +3699,17 @@
      salvam/agem na hora (token do MP, teste de CEP, troca de PIN) ficam de fora. */
   (function () {
     var tab = $('#tab-loja');
+    /* A seção de motoboys salva sozinha (toggle, cadastro, links): não conta
+       como alteração pendente da Loja. */
     ['input', 'change'].forEach(function (ev) {
-      tab.addEventListener(ev, function () { lojaDirty = true; });
+      tab.addEventListener(ev, function (e) {
+        if (e.target.closest('#accCouriers')) return;
+        lojaDirty = true;
+      });
     });
     var exempt = { saveStore: 1, testCepBtn: 1, mpSave: 1, mpClear: 1, changePin: 1 };
     tab.addEventListener('click', function (e) {
+      if (e.target.closest('#accCouriers')) return;
       var b = e.target.closest('button');
       if (!b || exempt[b.id]) return;
       lojaDirty = true;

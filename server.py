@@ -415,6 +415,7 @@ MIME = {
     '.mp4': 'video/mp4',
     '.woff2': 'font/woff2',
     '.txt': 'text/plain; charset=utf-8',
+    '.apk': 'application/vnd.android.package-archive',
 }
 
 PUBLIC_FILES_DENY = {'data.json', 'data.seed.json', 'server.py', 'geo-cache.json', 'tracking.json',
@@ -528,6 +529,10 @@ DEFAULT = {
          'extras': [], 'sizes': [],
          'desc': 'Lata de 350 ml bem gelada — cola, guaraná ou laranja. Avise o sabor na observação.'},
     ],
+    # Motoboys parceiros (opcional, ligado na aba Loja do painel). O pedido
+    # escolhe um entregador e ganha o token permanente dele no link do app.
+    'courier_cfg': {'on': False},
+    'couriers': [],
     'orders': [],
 }
 
@@ -738,6 +743,29 @@ def load():
         data.setdefault('admin_push_subs', [])   # aparelhos do painel avisados de pedidos novos
         data.setdefault('broadcast_subs', [])    # aparelhos de clientes que aceitaram avisos
         data.setdefault('broadcast_log', [])     # últimos avisos enviados pelo painel
+        data.setdefault('courier_cfg', {'on': False})
+        data.setdefault('couriers', [])
+        if not isinstance(data.get('courier_cfg'), dict):
+            data['courier_cfg'] = {'on': False}
+        if not isinstance(data.get('couriers'), list):
+            data['couriers'] = []
+        # Backup restaurado não traz tokens: gera um novo para cada entregador
+        # que estiver sem (o link antigo deixa de valer, por segurança).
+        fresh = False
+        for c in data['couriers']:
+            if not isinstance(c, dict):
+                continue
+            if not c.get('id'):
+                c['id'] = uuid.uuid4().hex[:8]
+                fresh = True
+            if not c.get('token'):
+                c['token'] = uuid.uuid4().hex
+                fresh = True
+            if not isinstance(c.get('push_subs'), list):
+                c['push_subs'] = []
+                fresh = True
+        if fresh:
+            save(data)
         return data
 
 
@@ -1673,6 +1701,51 @@ def _token_eq(given, expected):
         return False
 
 
+def _courier_by_token(data, m):
+    """Entregador pelo token permanente do link (vazio/errado → None)."""
+    tok = str(m or '').strip()
+    if not tok:
+        return None
+    for c in (data.get('couriers') or []):
+        if isinstance(c, dict) and c.get('token') and _token_eq(tok, c.get('token')):
+            return c
+    return None
+
+
+def _courier_link(c):
+    return '/motoboy/?m=' + str(c.get('token') or '')
+
+
+def _courier_view(c):
+    """Dados do entregador para o painel — inclui o link, nunca o token solto."""
+    return {'id': c.get('id'), 'name': c.get('name'),
+            'phone': re.sub(r'\D', '', str(c.get('phone') or '')),
+            'active': bool(c.get('active', True)),
+            'addedAt': int(c.get('addedAt') or 0),
+            'hasPush': bool(c.get('push_subs')),
+            'link': _courier_link(c) if c.get('token') else ''}
+
+
+def _courier_wa_url(c, order):
+    """Link do WhatsApp com o aviso de retirada na loja (fallback do push)."""
+    phone = re.sub(r'\D', '', str(c.get('phone') or ''))
+    if len(phone) <= 11:
+        phone = '55' + phone
+    num = str(order.get('num') or '')
+    text = 'Nova entrega #%s — pode vir para a loja retirar o pedido?' % num
+    return 'https://wa.me/%s?text=%s' % (phone, quote(text, safe=''))
+
+
+def _day_start_epoch(now=None):
+    """Meia-noite de hoje no fuso da loja (epoch)."""
+    now = time.time() if now is None else now
+    try:
+        lt = time.localtime(now)
+        return int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)))
+    except Exception:
+        return int(now) - 86400
+
+
 def new_delivery_code():
     """Código de 4 dígitos que o cliente informa ao motoboy ao receber."""
     return '%04d' % secrets.randbelow(10000)
@@ -2213,6 +2286,77 @@ def _push_send_admin(payload, subs):
             fresh['admin_push_subs'] = kept
             save(fresh)
 
+
+_COURIER_PUSH_MAX = 3           # aparelhos por entregador
+
+
+def _push_payload_call(order, courier):
+    num = str(order.get('num') or '')
+    return {'type': 'call',
+            'title': 'Nova entrega #%s 🛵' % num,
+            'body': 'Pode vir para a loja retirar o pedido.',
+            'tag': 'call-%s' % num, 'num': num,
+            'calls': int(order.get('courierCalls') or 0),
+            'calledAt': int(order.get('courierAt') or 0),
+            'url': '/motoboy/?o=%s&m=%s' % (quote(num, safe=''),
+                                            quote(str(courier.get('token') or ''), safe=''))}
+
+
+def _push_notify_courier(data, courier, order):
+    """Avisa o entregador chamado. Devolve quantas inscrições foram enfileiradas."""
+    if _webpush is None:
+        return 0
+    subs = [dict(s) for s in (courier.get('push_subs') or []) if s.get('endpoint')]
+    if not subs:
+        return 0
+    payload = json.dumps(_push_payload_call(order, courier), ensure_ascii=False)
+    threading.Thread(target=_push_send_courier, daemon=True,
+                     args=(payload, subs, str(courier.get('id') or ''))).start()
+    return len(subs)
+
+
+def _push_send_courier(payload, subs, cid):
+    if _webpush is None:
+        return
+    cfg = ensure_push_cfg()
+    if not cfg:
+        return
+    priv = _vapid_der(cfg.get('private'))
+    gone = []
+    sent = 0
+    for s in subs:
+        info = {'endpoint': s.get('endpoint'), 'keys': s.get('keys') or {}}
+        try:
+            _webpush(subscription_info=info, data=payload,
+                     vapid_private_key=priv,
+                     vapid_claims={'sub': cfg.get('subject') or PUSH_CONTACT},
+                     ttl=PUSH_TTL, timeout=10,
+                     headers={'Urgency': 'high'})
+            sent += 1
+        except _WebPushException as e:
+            code = getattr(getattr(e, 'response', None), 'status_code', None)
+            if code in (404, 410):
+                gone.append(info['endpoint'])
+            else:
+                print('push entregador: erro %s %s' % (code or '?', str(e)[:200]), flush=True)
+        except Exception as e:
+            print('push entregador: falhou (%s)' % (str(e)[:200]), flush=True)
+    if sent:
+        print('push entregador: %d aviso(s) enviado(s)' % sent, flush=True)
+    if not gone:
+        return
+    with LOCK:
+        fresh = load()
+        gone_set = set(gone)
+        for c in (fresh.get('couriers') or []):
+            if not isinstance(c, dict) or c.get('id') != cid:
+                continue
+            subs_now = c.get('push_subs') or []
+            kept = [s for s in subs_now if s.get('endpoint') not in gone_set]
+            if len(kept) != len(subs_now):
+                c['push_subs'] = kept
+                save(fresh)
+            break
 
 
 def _push_notify(data, order, status):
@@ -3224,7 +3368,12 @@ class Handler(BaseHTTPRequestHandler):
             token = (query.get('t') or [''])[0]
             o = next((x for x in data.get('orders', [])
                       if str(x.get('num')) == num), None)
-            if not o or not _token_eq(token, o.get('mtoken')):
+            ok = bool(o) and _token_eq(token, o.get('mtoken'))
+            if not ok:
+                c = _courier_by_token(data, (query.get('m') or [''])[0])
+                ok = bool(o and c and isinstance(o.get('courier'), dict)
+                          and o['courier'].get('id') == c.get('id'))
+            if not ok:
                 return self._err(404, 'link inválido ou expirado')
             out = self._track_view(data, o)
             oview = public_order(o, hide_code=True)
@@ -3242,6 +3391,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == '/api/motoboy/chat':
             return self._motoboy_chat_since(query)
+
+        if path == '/api/courier/orders':
+            return self._courier_orders(data, (query.get('m') or [''])[0])
 
         if path.startswith('/api/geo/'):
             if not rate_ok(self._ip()):
@@ -3282,6 +3434,9 @@ class Handler(BaseHTTPRequestHandler):
             data['pushDevices'] = len(data.pop('admin_push_subs', None) or [])
             data['appDevices'] = len(_all_app_subs(data))
             data.pop('broadcast_subs', None)
+            data['couriers'] = [_courier_view(c) for c in (data.get('couriers') or [])
+                                if isinstance(c, dict)]
+            data['courier_cfg'] = {'on': bool((data.get('courier_cfg') or {}).get('on'))}
             data['store'] = dict(data['store'],
                                  openNow=is_open_now(data['store']),
                                  hoursText=hours_text(data['store']))
@@ -3341,6 +3496,11 @@ class Handler(BaseHTTPRequestHandler):
             safe.pop('admin', None)          # backup público não leva o PIN
             safe.pop('admin_push_subs', None)
             safe.pop('broadcast_subs', None)
+            # entregadores sem token/inscrições: restaurar gera links novos
+            safe['couriers'] = [{k: v for k, v in c.items()
+                                 if k not in ('token', 'push_subs')}
+                                for c in (safe.get('couriers') or [])
+                                if isinstance(c, dict)]
             for o in safe.get('orders', []):
                 o.pop('push_subs', None)
             body = json.dumps(safe, ensure_ascii=False, indent=1).encode('utf-8')
@@ -3434,11 +3594,18 @@ class Handler(BaseHTTPRequestHandler):
             # SVG navegado direto executa script no mesmo domínio: baixa em vez de abrir
             self.send_header('Content-Type', 'application/octet-stream')
             self.send_header('Content-Disposition', 'attachment')
+        elif ext == '.apk':
+            # app do motoboy: o navegador baixa o arquivo, não tenta abrir
+            self.send_header('Content-Type', MIME['.apk'])
+            self.send_header('Content-Disposition',
+                             'attachment; filename="%s"' % os.path.basename(full))
         else:
             self.send_header('Content-Type', MIME.get(ext, 'application/octet-stream'))
         self.send_header('Content-Length', str(len(body)))
         if ext in ('.html', '.css', '.js', '.webmanifest'):
             self.send_header('Cache-Control', 'no-cache')
+        elif ext == '.apk':
+            self.send_header('Cache-Control', 'public, max-age=300')
         elif ext in ('.png', '.webp', '.jpg', '.jpeg', '.svg', '.ico', '.mp4'):
             self.send_header('Cache-Control', 'public, max-age=86400')
         self.end_headers()
@@ -3576,6 +3743,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._save_mp(self._body())
 
+        if path == '/api/admin/couriers':
+            if not self._need_auth():
+                return
+            return self._courier_add(self._body())
+
+        if path == '/api/admin/couriers/config':
+            if not self._need_auth():
+                return
+            return self._courier_config(self._body())
+
+        m = re.match(r'^/api/admin/orders/([\w-]+)/call$', path)
+        if m:
+            if not self._need_auth():
+                return
+            return self._call_courier(unquote(m.group(1)), self._body())
+
         m = re.match(r'^/api/admin/orders/([\w-]+)/cancel$', path)
         if m:
             if not self._need_auth():
@@ -3589,6 +3772,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == '/api/push/subscribe':
             return self._app_push_subscribe()
+
+        if path == '/api/courier/push':
+            return self._courier_push_subscribe((query.get('m') or [''])[0])
 
         m = re.match(r'^/api/order/([^/]+)/cancel$', path)
         if m:
@@ -3661,6 +3847,10 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self._save_product(self._body(), m.group(1))
 
+        m = re.match(r'^/api/admin/couriers/([0-9a-f]+)$', path)
+        if m:
+            return self._courier_update(m.group(1), self._body())
+
         m = re.match(r'^/api/admin/orders/([\w-]+)$', path)
         if m:
             b = self._body()
@@ -3707,9 +3897,15 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- DELETE ----------
 
     def do_DELETE(self):
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
         if not self._need_auth():
             return
+
+        m = re.match(r'^/api/admin/couriers/([0-9a-f]+)$', path)
+        if m:
+            return self._courier_delete(m.group(1), query)
 
         m = re.match(r'^/api/admin/orders/([\w-]+)$', path)
         if m:
@@ -4693,17 +4889,25 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- motoboy ----------
 
     def _motoboy_order(self, b):
-        """Valida num + mtoken. Retorna (pedido, data) ou None (já respondeu)."""
+        """Valida o link do pedido (t) ou o token do entregador (m).
+
+        Retorna (pedido, data) ou None (já respondeu). Com `m` o pedido só é
+        servido se estiver atribuído àquele entregador — exato.
+        """
         num = str(b.get('num') or '')
         if not rate_ok('mb:%s' % num[:12], 60):
             self._err(429, 'muitos envios, aguarde um minuto')
             return None
         data = load()
         o = next((x for x in data.get('orders', []) if str(x.get('num')) == num), None)
-        if not o or not _token_eq(b.get('t'), o.get('mtoken')):
-            self._err(404, 'link inválido ou expirado')
-            return None
-        return o, data
+        if o and _token_eq(b.get('t'), o.get('mtoken')):
+            return o, data
+        c = _courier_by_token(data, b.get('m'))
+        if (o and c and isinstance(o.get('courier'), dict)
+                and o['courier'].get('id') == c.get('id')):
+            return o, data
+        self._err(404, 'link inválido ou expirado')
+        return None
 
     def _motoboy_location(self, b):
         got = self._motoboy_order(b)
@@ -4879,7 +5083,8 @@ class Handler(BaseHTTPRequestHandler):
         """Bolhas novas para o painel (poll de 5 s durante a entrega)."""
         got = self._motoboy_order({
             'num': unquote((query.get('num') or [''])[0]),
-            't': (query.get('t') or [''])[0]})
+            't': (query.get('t') or [''])[0],
+            'm': (query.get('m') or [''])[0]})
         if not got:
             return
         o, _data = got
@@ -4892,6 +5097,185 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({'ok': True, 'chat': chat[-150:],
                            'status': int(o.get('status') or 1),
                            'arrivedAt': int(o.get('arrivedAt') or 0)})
+
+    def _courier_orders(self, data, m):
+        """Pedidos do entregador: os em andamento + até 3 entregues hoje."""
+        if not rate_ok('cord:%s' % str(m or '')[:16], 120):
+            return self._err(429, 'muitas consultas, aguarde um minuto')
+        c = _courier_by_token(data, m)
+        if not c:
+            return self._err(404, 'link inválido ou expirado')
+        day0 = _day_start_epoch()
+        live, done = [], []
+        for o in (data.get('orders') or []):
+            asg = o.get('courier') if isinstance(o.get('courier'), dict) else None
+            if not asg or asg.get('id') != c.get('id'):
+                continue
+            st = int(o.get('status') or 1)
+            item = public_order(o, hide_code=True)
+            item.update({'phone': o.get('phone'),
+                         'arrivedAt': int(o.get('arrivedAt') or 0),
+                         'courierCalls': int(o.get('courierCalls') or 0)})
+            if st < 4:
+                live.append(item)
+            elif int(o.get('deliveredAt') or 0) >= day0 and len(done) < 3:
+                done.append(item)
+        live.sort(key=lambda x: -int(x.get('createdAt') or 0))
+        done.sort(key=lambda x: -int(x.get('createdAt') or 0))
+        return self._json({'ok': True, 'courier': {'name': c.get('name')},
+                           'store': str((data.get('store') or {}).get('name') or '')[:80],
+                           'orders': live + done})
+
+    def _courier_add(self, b):
+        name = str(b.get('name') or '').strip()[:40]
+        phone = re.sub(r'\D', '', str(b.get('phone') or ''))
+        if len(name) < 2:
+            return self._err(400, 'informe o nome do entregador')
+        if not 10 <= len(phone) <= 13:
+            return self._err(400, 'telefone inválido — use DDD + número')
+        try:
+            with state_tx():
+                data = load()
+                if any(re.sub(r'\D', '', str(c.get('phone') or '')) == phone
+                       for c in (data.get('couriers') or []) if isinstance(c, dict)):
+                    return self._json({'error': 'esse telefone já está cadastrado'}, 409)
+                c = {'id': uuid.uuid4().hex[:8], 'name': name, 'phone': phone,
+                     'token': uuid.uuid4().hex, 'active': True,
+                     'addedAt': int(time.time()), 'push_subs': []}
+                data.setdefault('couriers', []).append(c)
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+        return self._json({'ok': True, 'courier': _courier_view(c)}, 201)
+
+    def _courier_update(self, cid, b):
+        name = str(b.get('name') or '').strip()[:40]
+        phone = b.get('phone')
+        try:
+            with state_tx():
+                data = load()
+                c = next((x for x in (data.get('couriers') or [])
+                          if isinstance(x, dict) and x.get('id') == cid), None)
+                if not c:
+                    return self._err(404, 'entregador não encontrado')
+                if 'name' in b:
+                    if len(name) < 2:
+                        return self._err(400, 'informe o nome do entregador')
+                    c['name'] = name
+                if phone is not None:
+                    ph = re.sub(r'\D', '', str(phone))
+                    if not 10 <= len(ph) <= 13:
+                        return self._err(400, 'telefone inválido — use DDD + número')
+                    if any(x is not c and re.sub(r'\D', '', str(x.get('phone') or '')) == ph
+                           for x in (data.get('couriers') or []) if isinstance(x, dict)):
+                        return self._json({'error': 'esse telefone já está cadastrado'}, 409)
+                    c['phone'] = ph
+                if 'active' in b:
+                    c['active'] = bool(b.get('active'))
+                if b.get('rotate'):
+                    c['token'] = uuid.uuid4().hex     # o link antigo deixa de valer
+                    c['push_subs'] = []               # inscrições antigas ficam órfãs
+                save(data)
+                view = _courier_view(c)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+        return self._json({'ok': True, 'courier': view})
+
+    def _courier_delete(self, cid, query):
+        force = str((query.get('force') or [''])[0]).lower() in ('1', 'true', 'sim')
+        try:
+            with state_tx():
+                data = load()
+                c = next((x for x in (data.get('couriers') or [])
+                          if isinstance(x, dict) and x.get('id') == cid), None)
+                if not c:
+                    return self._err(404, 'entregador não encontrado')
+                active = [str(o.get('num')) for o in (data.get('orders') or [])
+                          if int(o.get('status') or 1) < 4
+                          and isinstance(o.get('courier'), dict)
+                          and o['courier'].get('id') == cid]
+                if active and not force:
+                    return self._json({'error': 'há pedidos em andamento com este entregador',
+                                       'activeOrders': active}, 409)
+                if force:
+                    for o in (data.get('orders') or []):
+                        if (isinstance(o.get('courier'), dict)
+                                and o['courier'].get('id') == cid):
+                            o.pop('courier', None)    # o link do pedido (t) segue valendo
+                data['couriers'] = [x for x in (data.get('couriers') or []) if x is not c]
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+        return self._json({'ok': True})
+
+    def _courier_config(self, b):
+        on = bool(b.get('on'))
+        try:
+            with state_tx():
+                data = load()
+                cfg = data.get('courier_cfg') if isinstance(data.get('courier_cfg'), dict) else {}
+                cfg['on'] = on
+                data['courier_cfg'] = cfg
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+        return self._json({'ok': True, 'on': on})
+
+    def _call_courier(self, num, b):
+        """Atribui o pedido ao entregador e avisa (sem mudar o status)."""
+        if not rate_ok('call:%s' % num[:12], 10):
+            return self._err(429, 'muitos chamados seguidos — aguarde um minuto')
+        cid = str(b.get('courierId') or '').strip()
+        try:
+            with state_tx():
+                data = load()
+                o = next((x for x in (data.get('orders') or [])
+                          if str(x.get('num')) == num), None)
+                if not o:
+                    return self._err(404, 'pedido não encontrado')
+                if o.get('mode') == 'pickup':
+                    return self._err(409, 'retirada no balcão não tem motoboy')
+                if int(o.get('status') or 1) >= 4:
+                    return self._err(409, 'pedido já entregue')
+                c = next((x for x in (data.get('couriers') or [])
+                          if isinstance(x, dict) and x.get('id') == cid), None)
+                if not c:
+                    return self._err(404, 'entregador não encontrado')
+                if not c.get('active', True):
+                    return self._err(409, 'entregador desativado')
+                o['courier'] = {'id': c.get('id'), 'name': c.get('name'),
+                                'phone': c.get('phone')}
+                o['courierAt'] = int(time.time())
+                o['courierCalls'] = int(o.get('courierCalls') or 0) + 1
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+        notified = _push_notify_courier(data, c, o)
+        return self._json({'ok': True, 'courier': _courier_view(c),
+                           'notified': notified, 'waUrl': _courier_wa_url(c, o)})
+
+    def _courier_push_subscribe(self, m):
+        """Web Push do entregador (fora do APK); o app Android usa o serviço."""
+        if _webpush is None:
+            return self._err(503, 'avisos indisponíveis nesta versão')
+        if not rate_ok('csub:%s' % self._ip(), 20):
+            return self._err(429, 'muitas inscrições, aguarde um minuto')
+        sub = _clean_sub(self._body())
+        if not sub:
+            return self._err(400, 'inscrição inválida')
+        with LOCK:
+            data = load()
+            c = _courier_by_token(data, m)
+            if not c:
+                return self._err(404, 'link inválido ou expirado')
+            subs = [s for s in (c.get('push_subs') or [])
+                    if s.get('endpoint') != sub['endpoint']]
+            sub['addedAt'] = int(time.time())
+            subs.append(sub)
+            c['push_subs'] = subs[-_COURIER_PUSH_MAX:]
+            save(data)
+            count = len(c['push_subs'])
+        return self._json({'ok': True, 'subscribers': count})
 
     def _wa_delivery(self, query):
         """A ponte pergunta: este telefone tem uma entrega em andamento?"""

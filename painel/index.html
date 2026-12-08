@@ -8,7 +8,7 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png?v=icone20261208">
   <script src="/painel/theme.js?v=20261208a"></script>
-  <link rel="stylesheet" href="/painel/painel.css?v=20261208c">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261208d">
 </head>
 <body>
 
@@ -553,6 +553,35 @@
         </div>
       </details>
 
+      <details class="acc" id="accCouriers">
+        <summary>
+          <span class="acc-ico">🛵</span>
+          <span class="acc-txt"><b>Motoboys parceiros</b><small>Vários entregadores, aviso de nova entrega e app Android</small></span>
+          <i class="acc-arrow"></i>
+        </summary>
+        <div class="acc-body">
+          <label class="check"><input id="courierOn" type="checkbox"> <span>Usar motoboys parceiros nesta loja</span></label>
+          <p class="fee-hint">Com isso ligado, cada pedido de entrega ganha o botão <b>“Chamar motoboy”</b>: o entregador recebe o aviso no celular e abre o app com o link dele. O link por pedido continua funcionando do mesmo jeito.</p>
+
+          <h3 class="sub">Cadastrar entregador</h3>
+          <div class="two">
+            <label class="field"><span>Nome</span><input id="courierName" maxlength="40" placeholder="Ex.: João"></label>
+            <label class="field"><span>WhatsApp (DDD + número)</span><input id="courierPhone" maxlength="20" inputmode="tel" placeholder="81999999999"></label>
+          </div>
+          <button class="btn ghost small" id="courierAdd" type="button">+ Adicionar entregador</button>
+
+          <h3 class="sub">Entregadores</h3>
+          <div class="couriers" id="courierList"></div>
+
+          <h3 class="sub">App do motoboy (Android)</h3>
+          <p class="fee-hint">No app o GPS e os avisos continuam funcionando mesmo com ele fechado na tela. O entregador instala, cola o link dele uma vez e toca em “Ficar online”.</p>
+          <div class="courier-app">
+            <a class="btn ghost small" id="courierApk" href="/motoboy/app/motoboy.apk">⬇ Baixar o APK</a>
+            <span class="fee-hint" id="courierApkVer"></span>
+          </div>
+        </div>
+      </details>
+
       <div class="save-bar">
         <button class="btn solid" id="saveStore" type="button">Salvar loja</button>
       </div>
@@ -803,7 +832,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261208c"></script>
+<script src="/painel/painel.js?v=20261208d"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>

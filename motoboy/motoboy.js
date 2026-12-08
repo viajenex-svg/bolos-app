@@ -1,5 +1,6 @@
-/* App do motoboy — abre por link do painel (?o=<num>&t=<mtoken>),
-   marca "a caminho"/"entregue" e compartilha a posição enquanto a entrega roda. */
+/* App do motoboy — abre por link do painel (?o=<num>&t=<mtoken>) ou pelo
+   link do entregador parceiro (?m=<token>): lista as entregas do dia,
+   marca "a caminho"/"entregue" e compartilha a posição. */
 (function () {
   'use strict';
 
@@ -38,6 +39,25 @@
 
   var num = qparam('o') || '';
   var tok = qparam('t') || '';
+  var ctoken = qparam('m') || '';   /* entregador parceiro (link permanente) */
+
+  /* autenticação: link do pedido (o + t) ou entregador (m) */
+  function authBody(extra) {
+    var b = { num: num };
+    if (tok) b.t = tok;
+    if (ctoken) b.m = ctoken;
+    if (extra) for (var k in extra) {
+      if (Object.prototype.hasOwnProperty.call(extra, k)) b[k] = extra[k];
+    }
+    return b;
+  }
+
+  function orderQuery(extra) {
+    var q = 'num=' + encodeURIComponent(num);
+    if (tok) q += '&t=' + encodeURIComponent(tok);
+    if (ctoken) q += '&m=' + encodeURIComponent(ctoken);
+    return q + (extra || '');
+  }
 
   var S = {
     order: null,
@@ -57,7 +77,8 @@
     map: null,
     layers: {},
     routeCoords: null,
-    fitted: false
+    fitted: false,
+    pushOn: false
   };
 
   /* ---------------- utilidades ---------------- */
@@ -264,9 +285,8 @@
   }
 
   function chatTick() {
-    if (!num || !tok) return;
-    apiGet('/api/motoboy/chat?num=' + encodeURIComponent(num) + '&t=' +
-           encodeURIComponent(tok) + '&since=' + (S.lastChatAt || 0))
+    if (!num || (!tok && !ctoken)) return;
+    apiGet('/api/motoboy/chat?' + orderQuery('&since=' + (S.lastChatAt || 0)))
       .then(function (r) {
         if (!r.data || !r.data.ok) return;
         if (Number(r.data.status) >= 4) { finishUI(); return; }
@@ -305,7 +325,7 @@
     renderChat();
     var btn = $('chatSend');
     btn.disabled = true;
-    apiPost('/api/motoboy/chat', { num: num, t: tok, text: text })
+    apiPost('/api/motoboy/chat', authBody({ text: text }))
       .then(function (r) {
         btn.disabled = false;
         item.pending = false;
@@ -343,7 +363,7 @@
     if (S.status !== 3 || S.busy || S.arrivedAt) return;
     S.busy = true;
     renderStatus(S.status);
-    apiPost('/api/motoboy/arrived', { num: num, t: tok })
+    apiPost('/api/motoboy/arrived', authBody())
       .then(function (r) {
         S.busy = false;
         if (r.data && r.data.ok) {
@@ -379,9 +399,10 @@
   /* ---------------- carregar ---------------- */
 
   function boot() {
-    if (!num || !tok) {
+    if (ctoken && !num) { dayMode(); return; }
+    if (!num || (!tok && !ctoken)) {
       errorCard('Abra o link enviado pelo painel',
-        'Este endereço não tem o pedido. O link do motoboy é gerado no painel da loja, no próprio pedido.');
+        'Este endereço não tem o pedido. Use o link do pedido ou o link do entregador gerado no painel da loja.');
       return;
     }
     load();
@@ -389,7 +410,7 @@
 
   function load() {
     $('loading').hidden = false;
-    apiGet('/api/motoboy/order?num=' + encodeURIComponent(num) + '&t=' + encodeURIComponent(tok))
+    apiGet('/api/motoboy/order?' + orderQuery())
       .then(function (r) {
         $('loading').hidden = true;
         if (r.code === 404) {
@@ -421,6 +442,11 @@
     $('errorCard').hidden = true;
     $('orderNum').hidden = false;
     $('orderNum').textContent = '#' + o.num;
+    if (ctoken) {
+      var back = $('backDay');
+      back.href = '/motoboy/?m=' + encodeURIComponent(ctoken);
+      back.hidden = false;
+    }
     renderOrder(o);
     renderNav(d);
     renderStatus(st);
@@ -634,11 +660,10 @@
   function sendFix(f) {
     S.lastSentAt = Date.now();
     S.lastSent = { lat: f.lat, lon: f.lon };
-    apiPost('/api/motoboy/location', {
-      num: num, t: tok,
+    apiPost('/api/motoboy/location', authBody({
       lat: f.lat, lon: f.lon,
       acc: f.acc, heading: f.heading, speed: f.speed
-    }).then(function (r) {
+    })).then(function (r) {
       if (r.code === 409) { finishUI(); return; }
       if (r.data && r.data.ok) {
         gpsUI('ok', 'GPS ativo', 'Posição enviada · precisão ' + Math.round(f.acc || 0) + ' m', false);
@@ -669,7 +694,9 @@
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden || S.status !== 3) return;
+    if (document.hidden) return;
+    if (ctoken && !num) { dayTick(false); return; }
+    if (S.status !== 3) return;
     acquireWake();
     if (S.watchId == null) startGps();
     chatTick();          /* mensagens que chegaram com a tela apagada */
@@ -678,11 +705,10 @@
   window.addEventListener('pagehide', function () {
     if (S.status !== 3 || !S.lastFix) return;
     try {
-      var body = new Blob([JSON.stringify({
-        num: num, t: tok,
+      var body = new Blob([JSON.stringify(authBody({
         lat: S.lastFix.lat, lon: S.lastFix.lon,
         acc: S.lastFix.acc, heading: S.lastFix.heading, speed: S.lastFix.speed
-      })], { type: 'application/json' });
+      }))], { type: 'application/json' });
       navigator.sendBeacon('/api/motoboy/location', body);
     } catch (e) {}
   });
@@ -693,7 +719,7 @@
     if (S.busy || S.status >= 4) return;
     S.busy = true;
     renderStatus(S.status);
-    apiPost('/api/motoboy/status', { num: num, t: tok, status: 3 })
+    apiPost('/api/motoboy/status', authBody({ status: 3 }))
       .then(function (r) {
         S.busy = false;
         if (r.data && r.data.ok) {
@@ -763,7 +789,7 @@
     S.busy = true;
     renderStatus(S.status);
     $('codeSubmit').disabled = true;
-    apiPost('/api/motoboy/status', { num: num, t: tok, status: 4, code: code })
+    apiPost('/api/motoboy/status', authBody({ status: 4, code: code }))
       .then(function (r) {
         S.busy = false;
         $('codeSubmit').disabled = false;
@@ -798,8 +824,8 @@
   }
 
   function refresh() {
-    if (!num || !tok) return;
-    apiGet('/api/motoboy/order?num=' + encodeURIComponent(num) + '&t=' + encodeURIComponent(tok))
+    if (!num || (!tok && !ctoken)) return;
+    apiGet('/api/motoboy/order?' + orderQuery())
       .then(function (r) {
         if (!r.data || !r.data.ok) return;
         var st = Number(r.data.status) || 0;
@@ -824,6 +850,212 @@
     $('gpsBox').hidden = true;
   }
 
+  /* ---------------- entregador parceiro: lista do dia ---------------- */
+
+  var DAY_POLL_MS = 20000;
+  var dayTimer = null;
+  var dayOrders = [];
+
+  function inApp() {
+    return !!(window.BolosApp && typeof window.BolosApp.setOnline === 'function');
+  }
+
+  function appOnline() {
+    try { return String(window.BolosApp.isOnline()) === '1'; } catch (e) { return false; }
+  }
+
+  function dayMode() {
+    document.title = 'Minhas entregas';
+    $('loading').hidden = true;
+    $('main').hidden = true;
+    $('bar').hidden = true;
+    $('doneCard').hidden = true;
+    $('statusPill').hidden = true;
+    $('liveDot').className = 'dot';
+    if (inApp()) {
+      $('dayInstall').hidden = true;
+      $('dayConfig').hidden = false;
+      $('dayNote').textContent = 'Com o app, o GPS e os avisos continuam mesmo com a tela apagada.';
+    }
+    $('dayView').hidden = false;
+    updateOnlineUI();
+    dayTick(true);
+    dayTimer = setInterval(function () {
+      if (!document.hidden) dayTick();
+    }, DAY_POLL_MS);
+    if (!inApp()) {
+      registerWebPush(false).then(updateOnlineUI);
+    }
+  }
+
+  function dayTick(first) {
+    apiGet('/api/courier/orders?m=' + encodeURIComponent(ctoken))
+      .then(function (r) {
+        if (r.code === 404) {
+          if (dayTimer) { clearInterval(dayTimer); dayTimer = null; }
+          return errorCard('Link do entregador inválido',
+            'Peça um link novo para o dono da loja. Pode ser que o cadastro tenha sido desligado.');
+        }
+        if (!r.data || !r.data.ok) {
+          if (first) toast('Não consegui falar com a loja. Tento de novo em instantes.');
+          return;
+        }
+        var d = r.data;
+        if (d.store) $('brandName').textContent = d.store;
+        if (d.courier && d.courier.name) {
+          $('dayName').textContent = 'Olá, ' + d.courier.name;
+        }
+        dayOrders = d.orders || [];
+        renderDay();
+      })
+      .catch(function () {
+        if (first) toast('Sem conexão. Confira o Wi-Fi ou o 4G.');
+      });
+  }
+
+  function renderDay() {
+    var box = $('dayList');
+    box.textContent = '';
+    if (!dayOrders.length) {
+      var e = document.createElement('div');
+      e.className = 'day-empty';
+      e.textContent = 'Nenhuma entrega para você agora. Quando a loja chamar, ' +
+        'o pedido aparece aqui e o celular avisa.';
+      box.appendChild(e);
+      $('daySub').textContent = 'Tudo em dia. Pode fechar esta tela.';
+      return;
+    }
+    var live = dayOrders.filter(function (o) { return Number(o.status) < 4; }).length;
+    $('daySub').textContent = live
+      ? (live === 1 ? '1 entrega em aberto. Toque para abrir.' :
+         live + ' entregas em aberto. Toque para abrir.')
+      : 'Entregas concluídas hoje.';
+    for (var i = 0; i < dayOrders.length; i++) {
+      var o = dayOrders[i];
+      var st = Number(o.status) || 1;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'day-item' + (st >= 4 ? ' done' : '');
+      b.setAttribute('data-open', String(o.num));
+
+      var top = document.createElement('div');
+      top.className = 'day-top';
+      var n = document.createElement('b');
+      n.textContent = '#' + o.num;
+      var pill = document.createElement('span');
+      pill.className = 'day-pill s' + st;
+      pill.textContent = ST_TEXT[st] || '';
+      top.appendChild(n);
+      top.appendChild(pill);
+
+      var nm = document.createElement('div');
+      nm.className = 'day-name';
+      nm.textContent = (o.name || 'Cliente') + ' · ' + brl(o.total);
+
+      var ad = document.createElement('div');
+      ad.className = 'day-addr';
+      ad.textContent = o.addr || '';
+
+      b.appendChild(top);
+      b.appendChild(nm);
+      b.appendChild(ad);
+      box.appendChild(b);
+    }
+  }
+
+  function openDayOrder(n) {
+    location.href = '/motoboy/?o=' + encodeURIComponent(n) +
+      '&m=' + encodeURIComponent(ctoken);
+  }
+
+  function updateOnlineUI() {
+    var on = inApp() ? appOnline() : S.pushOn;
+    var btn = $('onlineBtn');
+    btn.className = 'online' + (on ? ' on' : '');
+    btn.textContent = on ? (inApp() ? 'Online ✓' : 'Avisos ligados ✓')
+      : (inApp() ? 'Ficar online' : 'Ligar avisos');
+    $('liveDot').className = 'dot' + (on ? ' on' : '');
+  }
+
+  /* Web Push no navegador (dentro do APK quem avisa é o serviço nativo) */
+  function b64ToBytes(s) {
+    var pad = '='.repeat((4 - s.length % 4) % 4);
+    var raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function pushSupported() {
+    return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  }
+
+  function registerWebPush(ask) {
+    if (!pushSupported()) {
+      if (ask) toast('Este navegador não aceita avisos — instale o app Android.');
+      return Promise.resolve(false);
+    }
+    var askNow = ask || Notification.permission === 'granted';
+    var perm = askNow ? Promise.resolve(Notification.requestPermission())
+      : Promise.resolve(Notification.permission);
+    return perm.then(function (p) {
+      if (p !== 'granted') {
+        if (ask) toast('Avisos bloqueados. Libere as notificações deste site no navegador.');
+        return false;
+      }
+      return navigator.serviceWorker.register('/motoboy/sw.js', { scope: '/motoboy/' })
+        .then(function (reg) {
+          return reg.pushManager.getSubscription().then(function (sub) {
+            if (sub) return sub;
+            return fetch('/api/push/key', { cache: 'no-store' })
+              .then(function (r) { return r.json(); })
+              .then(function (j) {
+                if (!j || !j.key) throw new Error('sem chave');
+                return reg.pushManager.subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: b64ToBytes(j.key)
+                });
+              });
+          });
+        })
+        .then(function (sub) {
+          var j = sub.toJSON ? sub.toJSON() : sub;
+          return fetch('/api/courier/push?m=' + encodeURIComponent(ctoken), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(j)
+          }).then(function (r) {
+            if (!r.ok) throw new Error('falha ' + r.status);
+            S.pushOn = true;
+            return true;
+          });
+        })
+        .then(function (ok) {
+          if (ok && ask) {
+            toast('Avisos ligados! Para o GPS com a tela apagada, instale o app Android.');
+          }
+          return ok;
+        })
+        .catch(function () {
+          if (ask) toast('Não consegui ligar os avisos agora. Tente de novo.');
+          return false;
+        });
+    });
+  }
+
+  function onlineClick() {
+    if (inApp()) {
+      var on = !appOnline();
+      try { window.BolosApp.setOnline(on); } catch (e) { return; }
+      updateOnlineUI();
+      toast(on ? 'Online — pode fechar a tela que o GPS continua.'
+               : 'Offline — GPS e avisos pausados.');
+      return;
+    }
+    if (S.pushOn) { toast('Os avisos já estão ligados neste aparelho.'); return; }
+    registerWebPush(true).then(updateOnlineUI);
+  }
+
   /* ---------------- início ---------------- */
 
   $('actionBtn').addEventListener('click', function () {
@@ -840,6 +1072,15 @@
   });
   $('codeInput').addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter') { ev.preventDefault(); submitCode(); }
+  });
+  $('onlineBtn').addEventListener('click', onlineClick);
+  $('dayConfig').addEventListener('click', function (ev) {
+    ev.preventDefault();
+    try { window.BolosApp.openSettings(); } catch (e) {}
+  });
+  $('dayList').addEventListener('click', function (ev) {
+    var item = ev.target.closest ? ev.target.closest('[data-open]') : null;
+    if (item) openDayOrder(item.getAttribute('data-open'));
   });
 
   boot();
