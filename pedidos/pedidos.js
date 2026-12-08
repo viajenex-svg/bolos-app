@@ -182,7 +182,7 @@
     }).catch(function (e) {
       err.hidden = false;
       err.textContent = e.status === 401
-        ? 'PIN incorreto. O padrão é 1234.'
+        ? 'PIN incorreto. Tente de novo.'
         : 'Servidor não respondeu (HTTP ' + (e.status || 'sem conexão') + '). Abra em http://' + location.hostname + ':8001/pedidos/';
     });
   });

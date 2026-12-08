@@ -126,7 +126,7 @@
     logo: '',
     open: true,
     hours: 'Seg a Sáb, 9h às 19h',
-    whatsapp: '5511999999999',
+    whatsapp: '5581985801463',
     minOrder: 0,
     address: '',
     sched: { on: false, leadMin: 120, slotCap: 2, pickup: false },
@@ -1491,6 +1491,7 @@
     var street = $('#afStreet').value.trim();
     var number = $('#afNum').value.trim();
     var name = $('#afName').value.trim();
+    var phone = $('#afPhone').value.replace(/\D/g, '').slice(0, 13);
     var err = $('#afError');
 
     function fail(msg) {
@@ -1501,6 +1502,7 @@
     if (!street) return fail('Informe a rua — se a busca não preencheu, digite aqui.');
     if (!number) return fail('Informe o número da casa.');
     if (!name) return fail('Informe o nome de quem vai receber.');
+    if (phone.length < 10) return fail('Informe o WhatsApp com DDD — é por ele que o motoboy avisa você.');
 
     err.hidden = true;
     var tag = $('.af-tag.is-on');
@@ -1510,7 +1512,7 @@
       name: name, cep: cep, street: street,
       district: looked.district, city: looked.city, state: looked.state,
       number: number, complement: $('#afComp').value.trim(),
-      phone: $('#afPhone').value.replace(/\D/g, '').slice(0, 13),
+      phone: phone,
       text: ''
     };
     a.text = enderecoTexto(a);
@@ -1589,6 +1591,11 @@
     if (!pickup && !store.addr.cep) {
       openAddressSheet(function () { renderCheckout(); openSheet($('#checkoutSheet')); });
       toast('Informe o CEP para calcular a entrega');
+      return;
+    }
+    if (!pickup && String(store.addr.phone || '').replace(/\D/g, '').length < 10) {
+      openAddressSheet(function () { renderCheckout(); openSheet($('#checkoutSheet')); });
+      toast('Informe o seu WhatsApp — o motoboy precisa dele para a entrega');
       return;
     }
     if (!pickup && DELIVERY.tooFar) { toast('Seu CEP fica fora da área de entrega 😕'); return; }

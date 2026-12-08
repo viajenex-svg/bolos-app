@@ -139,9 +139,16 @@ DEFAULT_DELIVERY = {
     'base': 3.0,
     'perKm': 2.0,
     'minFee': 6.9,
-    'maxKm': 0.0,               # 0 = sem limite
+    'maxKm': 0.0,               # 0 = usa o teto de segurança abaixo
     'roadFactor': 1.3,          # linha reta → estrada
 }
+
+# Teto de segurança quando a loja não configura maxKm. Sem ele, um CEP de
+# outro estado era aceito e gerava taxa de milhares de reais (e Pix cobrado).
+try:
+    SAFETY_MAX_KM = float(os.environ.get('SC_MAX_KM') or 40.0)
+except ValueError:
+    SAFETY_MAX_KM = 40.0
 
 DEFAULT_BANNERS = [
     {'tag': 'Feito no dia', 'title': 'BOLOS', 'off': 'CASEIROS',
@@ -408,7 +415,11 @@ MIME = {
     '.txt': 'text/plain; charset=utf-8',
 }
 
-PUBLIC_FILES_DENY = {'data.json', 'data.seed.json', 'server.py', 'geo-cache.json', 'tracking.json'}
+PUBLIC_FILES_DENY = {'data.json', 'data.seed.json', 'server.py', 'geo-cache.json', 'tracking.json',
+                     'dockerfile', 'deploy-fly.sh', 'fly.toml', 'render.yaml', 'requirements.txt',
+                     'readme.md', 'license', 'build.py', 'docker-compose.yml', '.dockerignore'}
+# Extensões que nunca são servidas (infra/código/config), mesmo com outro nome.
+PUBLIC_EXT_DENY = ('.py', '.tmp', '.sh', '.toml', '.yaml', '.yml', '.env', '.md')
 
 
 def sniff_image(raw):
@@ -1300,9 +1311,10 @@ def calc_fee(data, cep):
     except (TypeError, ValueError):
         fixed = 0.0
 
+    max_km = cfg['maxKm'] or SAFETY_MAX_KM
     out = {'ok': True, 'source': 'fixed', 'cep': '', 'addr': None,
            'lat': None, 'lon': None, 'km': None, 'fee': fixed,
-           'maxKm': cfg['maxKm'], 'reason': ''}
+           'maxKm': max_km, 'reason': ''}
 
     if cfg['mode'] != 'km':
         out['reason'] = 'mode_fixed'
@@ -1331,7 +1343,7 @@ def calc_fee(data, cep):
 
     km = round(haversine_km(origin[0], origin[1], r['lat'], r['lon']) * cfg['roadFactor'], 1)
     out['km'] = km
-    if cfg['maxKm'] and km > cfg['maxKm']:
+    if max_km and km > max_km:
         out['ok'] = False
         out['source'] = 'too_far'
         out['fee'] = None
@@ -2760,7 +2772,7 @@ class Handler(BaseHTTPRequestHandler):
 
         account = str(old.get('account') or '')
         if token != str(old.get('token') or ''):
-            print('  MP: validando token de %d caracteres (%s...)' % (len(token), token[:8]), flush=True)
+            print('  MP: validando token de %d caracteres' % len(token), flush=True)
             try:
                 me = _mp_call('GET', '/users/me', token)
                 account = str(me.get('nickname') or me.get('email') or '')[:60]
@@ -3235,9 +3247,9 @@ class Handler(BaseHTTPRequestHandler):
 
         rel_norm = os.path.relpath(full, base_real).replace(os.sep, '/')
         segs = rel_norm.split('/')
-        if (any(s in PUBLIC_FILES_DENY for s in segs)
+        if (any(s.lower() in PUBLIC_FILES_DENY for s in segs)
                 or any(s.startswith('.') for s in segs)
-                or rel_norm.endswith(('.py', '.tmp'))):
+                or rel_norm.lower().endswith(PUBLIC_EXT_DENY)):
             return self._err(403, 'acesso negado')
 
         # fotos novas enviadas pelo painel ficam no Postgres (hospedagem)
@@ -4033,6 +4045,11 @@ class Handler(BaseHTTPRequestHandler):
         mode = 'pickup' if str(b.get('mode') or '') == 'pickup' else 'delivery'
         if mode == 'pickup' and not cfg['pickup']:
             return self._err(409, 'retirada na loja não está disponível')
+
+        # entrega precisa de WhatsApp: é por ele que o motoboy avisa o cliente
+        phone = re.sub(r'\D', '', str(b.get('phone') or ''))[:13]
+        if mode == 'delivery' and len(phone) < 10:
+            return self._err(409, 'informe o WhatsApp com DDD para a entrega')
         scheduled = str(b.get('scheduled') or '').strip()[:16]
         if scheduled:
             # encomenda para outro horário vale mesmo com a loja fechada agora
@@ -4168,7 +4185,7 @@ class Handler(BaseHTTPRequestHandler):
             'change': round(cash_received - order_total, 2)
                       if pay_val == 'cash' and cash_received else 0.0,
             'name': str(b.get('name') or '')[:60],
-            'phone': re.sub(r'\D', '', str(b.get('phone') or ''))[:13],
+            'phone': phone,
             'token': uuid.uuid4().hex[:16],
             # retirada na loja não tem link de motoboy nem código de entrega
             'mtoken': '' if mode == 'pickup' else uuid.uuid4().hex[:16],
