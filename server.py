@@ -10,6 +10,8 @@ Só usa a biblioteca padrão. PIL é opcional (regenera ícones ao trocar o logo
 """
 
 import base64
+import contextlib
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -532,36 +534,94 @@ DEFAULT = {
 
 # ----------------------------------------------------------------- dados
 
+def _db_conn():
+    """Conexão psycopg da thread (autocommit), reabrindo se tiver caído."""
+    import psycopg
+    conn = getattr(_db_local, 'conn', None)
+    if conn is None or conn.closed:
+        conn = psycopg.connect(DB_URL, connect_timeout=10,
+                               autocommit=True, prepare_threshold=None)
+        _db_local.conn = conn
+    return conn
+
+
+def _db_drop_conn():
+    conn = getattr(_db_local, 'conn', None)
+    _db_local.conn = None
+    try:
+        if conn is not None:
+            conn.close()
+    except Exception:
+        pass
+
+
 def db_execute(sql, params=()):
     """Executa SQL no Neon/Postgres com uma conexão por thread.
 
     O Neon suspende o compute quando fica ocioso; se a conexão cair, ela é
     descartada e a consulta é repetida uma vez com conexão nova.
     """
-    import psycopg
     conn = None
     for attempt in (1, 2):
         try:
-            conn = getattr(_db_local, 'conn', None)
-            if conn is None or conn.closed:
-                conn = psycopg.connect(DB_URL, connect_timeout=10,
-                                       autocommit=True, prepare_threshold=None)
-                _db_local.conn = conn
+            conn = _db_conn()
             with conn.cursor() as cur:
                 cur.execute(sql, params)
                 if cur.description:
                     return cur.fetchall()
                 return None
         except Exception:
-            try:
-                if conn is not None:
-                    conn.close()
-            except Exception:
-                pass
-            _db_local.conn = None
+            _db_drop_conn()
             conn = None
             if attempt == 2:
                 raise
+
+
+# Lock do estado: o advisory lock do Postgres vale para todas as instâncias
+# que gravam no mesmo banco (Fly e Render). O RLock cobre o modo arquivo e as
+# threads do próprio processo.
+STATE_TX_KEY = 0x626F6C6F73          # 'bolos'
+_STATE_TX_LOCK = threading.RLock()
+
+
+@contextlib.contextmanager
+def state_tx(timeout=15):
+    """Seção crítica de leitura-modificação-gravação do estado.
+
+    Dentro do bloco, load()/save() funcionam normalmente, mas nenhuma outra
+    thread/instância mexe no estado até o save. Use em toda operação que
+    depende do que acabou de ler (numeração de pedido, baixa de estoque,
+    cupom) — sem isso, dois pedidos simultâneos se sobrescrevem.
+
+    Mantenha o bloco curto: chamadas de rede (Mercado Pago, CEP) ficam fora.
+    """
+    with _STATE_TX_LOCK:
+        conn = None
+        if DB_MODE:
+            deadline = time.time() + timeout
+            while True:
+                try:
+                    conn = _db_conn()
+                    with conn.cursor() as cur:
+                        cur.execute('SELECT pg_try_advisory_lock(%s)', (STATE_TX_KEY,))
+                        if cur.fetchone()[0]:
+                            break
+                except Exception:
+                    _db_drop_conn()
+                    conn = None
+                if time.time() >= deadline:
+                    raise TimeoutError('estado do banco ocupado')
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if conn is not None:
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute('SELECT pg_advisory_unlock(%s)', (STATE_TX_KEY,))
+                except Exception:
+                    _db_drop_conn()
+
 
 
 def _seed_data():
@@ -682,34 +742,87 @@ def load():
 
 
 # --- PIN do painel ------------------------------------------------------
-# O PIN fica no banco (data['admin']['pin']) e pode ser trocado pelo painel
-# sem reiniciar. SC_PIN só vale como valor inicial quando o banco ainda não
-# tem PIN gravado.
-_PIN_STATE = {'pin': None, 'ts': 0.0}
+# O PIN nunca fica em texto plano no banco: guardamos o hash (PBKDF2-SHA256
+# com salt) em data['admin']['pinHash']. Um banco antigo com o PIN cru em
+# data['admin']['pin'] continua entrando e é migrado no primeiro login.
+# SC_PIN só vale como valor inicial quando o banco ainda não tem PIN gravado.
+_PIN_STATE = {'hash': None, 'ts': 0.0}
 _PIN_STATE_LOCK = threading.Lock()
 _PIN_TTL = 60                   # relê do banco a cada 1 min (Fly e Render dividem o banco)
+_PIN_KDF_ITER = 120000
+PIN_FAIL_MAX = 10               # erros por IP antes do bloqueio
+PIN_FAIL_WINDOW = 900           # janela do bloqueio, em segundos (15 min)
 
 
-def current_pin():
+def _pin_hash(pin):
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac('sha256', str(pin).encode('utf-8'), salt, _PIN_KDF_ITER)
+    return 'pbkdf2$%d$%s$%s' % (_PIN_KDF_ITER, salt.hex(), dk.hex())
+
+
+def _pin_matches_hash(pin, stored):
+    try:
+        algo, iters, salt_hex, dk_hex = str(stored or '').split('$')
+        if algo != 'pbkdf2':
+            return False
+        dk = hashlib.pbkdf2_hmac('sha256', str(pin).encode('utf-8'),
+                                 bytes.fromhex(salt_hex), int(iters))
+        return hmac.compare_digest(dk.hex(), dk_hex)
+    except (TypeError, ValueError):
+        return False
+
+
+def current_pin_hash():
+    """Hash gravado no banco (cache de 1 min). PIN legado vira 'plain:...'."""
     with _PIN_STATE_LOCK:
         now = time.time()
-        if _PIN_STATE['pin'] is None or now - _PIN_STATE['ts'] > _PIN_TTL:
+        if _PIN_STATE['hash'] is None or now - _PIN_STATE['ts'] > _PIN_TTL:
             try:
-                pin = str((load().get('admin') or {}).get('pin') or '') or PIN
+                admin = (load().get('admin') or {})
+                stored = str(admin.get('pinHash') or '')
+                if not stored and admin.get('pin'):
+                    stored = 'plain:%s' % admin['pin']
             except Exception:
-                pin = _PIN_STATE['pin'] or PIN
-            _PIN_STATE['pin'] = pin
+                stored = _PIN_STATE['hash']
+            # banco novo sem PIN gravado: vale o PIN inicial do ambiente
+            if not stored:
+                stored = 'plain:%s' % PIN
+            _PIN_STATE['hash'] = stored
             _PIN_STATE['ts'] = now
-        return _PIN_STATE['pin']
+        return _PIN_STATE['hash']
+
+
+def _set_pin_cache(hash_value):
+    with _PIN_STATE_LOCK:
+        _PIN_STATE['hash'] = hash_value
+        _PIN_STATE['ts'] = time.time()
+
+
+def pin_matches(pin):
+    stored = current_pin_hash()
+    if stored.startswith('plain:'):
+        ok = hmac.compare_digest(str(pin or ''), stored[6:])
+        if ok:
+            # PIN cru no banco: troca pelo hash agora que sabemos que é ele
+            try:
+                set_pin(stored[6:])
+            except Exception as e:
+                print('  aviso: não consegui migrar o PIN para hash (%s)' % e, flush=True)
+        return ok
+    return _pin_matches_hash(pin, stored)
 
 
 def set_pin(new):
-    data = load()
-    data.setdefault('admin', {})['pin'] = str(new)
-    save(data)
-    with _PIN_STATE_LOCK:
-        _PIN_STATE['pin'] = str(new)
-        _PIN_STATE['ts'] = time.time()
+    """Grava o PIN como hash e zera os bloqueios por tentativa."""
+    new = str(new)
+    with state_tx():
+        data = load()
+        admin = data.setdefault('admin', {})
+        admin['pinHash'] = _pin_hash(new)
+        admin.pop('pin', None)
+        admin['pinFails'] = {}
+        save(data)
+    _set_pin_cache(admin['pinHash'])
 
 
 def smtp_ready():
@@ -1255,28 +1368,44 @@ def rate_ok(ip, limit=120, window=60):
         return len(hits) <= limit
 
 
-_PIN_FAIL = {}
-_PIN_LOCK = threading.Lock()
+def _pin_fails_prune(fails, now, max_ips=200):
+    """Tira tentativas vencidas e limita o tamanho do registro persistido."""
+    out = {}
+    for k, ts in (fails or {}).items():
+        keep = [float(t) for t in ts if now - float(t) < PIN_FAIL_WINDOW]
+        if keep:
+            out[str(k)] = keep[-PIN_FAIL_MAX:]
+    if len(out) > max_ips:
+        recent = sorted(out.items(), key=lambda kv: max(kv[1]), reverse=True)
+        out = dict(recent[:max_ips])
+    return out
 
 
 def pin_ok(ip, pin):
-    """Confere o PIN bloqueando força bruta: 10 erros por IP a cada 15 min."""
+    """Confere o PIN bloqueando força bruta: 10 erros por IP a cada 15 min.
+
+    Os erros ficam no estado do banco — reiniciar o processo não zera o
+    bloqueio e Fly e Render contam juntos, em vez de dobrarem as tentativas.
+    """
+    ok = pin_matches(pin)
     now = time.time()
-    with _PIN_LOCK:
-        fails = [t for t in _PIN_FAIL.get(ip, []) if now - t < 900]
-        _PIN_FAIL[ip] = fails
-        if len(fails) >= 10:
-            return False
-    ok = hmac.compare_digest(str(pin or ''), current_pin())
-    with _PIN_LOCK:
-        if not ok:
-            _PIN_FAIL.setdefault(ip, []).append(now)
-        else:
-            _PIN_FAIL.pop(ip, None)
-        if len(_PIN_FAIL) > 500:
-            for k in list(_PIN_FAIL)[:100]:
-                _PIN_FAIL.pop(k, None)
-    return ok
+    with state_tx():
+        data = load()
+        admin = data.setdefault('admin', {})
+        fails = admin.get('pinFails') or {}
+        hits = [float(t) for t in (fails.get(ip) or []) if now - float(t) < PIN_FAIL_WINDOW]
+        blocked = len(hits) >= PIN_FAIL_MAX
+        if not blocked:
+            if ok:
+                if fails.pop(ip, None) is not None:
+                    admin['pinFails'] = _pin_fails_prune(fails, now)
+                    save(data)
+            else:
+                hits.append(now)
+                fails[ip] = hits
+                admin['pinFails'] = _pin_fails_prune(fails, now)
+                save(data)
+    return ok and not blocked
 
 
 def _geo_ent_json(cep, r):
@@ -2248,23 +2377,26 @@ def _active_delivery(data, phone):
 def _chat_append(num, entry, dedupe=None):
     """Acrescenta uma bolha relendo o banco (é o que mais se aproxima de
     uma escrita segura no blob compartilhado). Devolve o pedido ou None."""
-    with LOCK:
-        fresh = load()
-        o = next((x for x in (fresh.get('orders') or [])
-                  if str(x.get('num')) == str(num)), None)
-        if not o or int(o.get('status') or 1) != 3:
-            return None
-        chat = o.get('chat')
-        if not isinstance(chat, list):
-            chat = []
-        if dedupe and any(str(c.get('mid') or '') == str(dedupe) for c in chat):
+    try:
+        with state_tx(timeout=5):
+            fresh = load()
+            o = next((x for x in (fresh.get('orders') or [])
+                      if str(x.get('num')) == str(num)), None)
+            if not o or int(o.get('status') or 1) != 3:
+                return None
+            chat = o.get('chat')
+            if not isinstance(chat, list):
+                chat = []
+            if dedupe and any(str(c.get('mid') or '') == str(dedupe) for c in chat):
+                return o
+            chat.append(entry)
+            if len(chat) > 150:
+                del chat[:-150]
+            o['chat'] = chat
+            save(fresh)
             return o
-        chat.append(entry)
-        if len(chat) > 150:
-            del chat[:-150]
-        o['chat'] = chat
-        save(fresh)
-        return o
+    except TimeoutError:
+        return None
 
 
 # ------------------------------------------------- aviso "a 1 minuto"
@@ -2695,7 +2827,7 @@ class Handler(BaseHTTPRequestHandler):
     def _change_pin(self, b):
         cur = str(b.get('current') or '')
         new = str(b.get('new') or '').strip()
-        if not hmac.compare_digest(cur, current_pin()):
+        if not pin_matches(cur):
             return self._err(403, 'PIN atual incorreto')
         if not 4 <= len(new) <= 32 or re.search(r'\s', new):
             return self._err(400, 'o novo PIN precisa ter de 4 a 32 caracteres, sem espaços')
@@ -2825,50 +2957,62 @@ class Handler(BaseHTTPRequestHandler):
         def is_mine(o):
             return str(o.get('num')) == ref or str((o.get('pix') or {}).get('id') or '') == pid
 
-        found = False
-        for o in data.get('orders', []):
-            if not is_mine(o):
-                continue
-            found = True
-            if o.get('paid'):
-                break
-            if not _mp_amount_ok(pay, o):
-                print('  aviso: webhook do MP: pagamento %s com valor %s não bate com '
-                      'o pedido %s (total %.2f) — ignorado'
-                      % (pid, pay.get('transaction_amount'), o.get('num'),
-                         float(o.get('total') or 0)), flush=True)
-                break
-            o['paid'] = True
-            o['paidAt'] = int(time.time())
-            o['paidVia'] = 'mp'
-            if o.get('channel') == 'pdv':
-                o['status'] = 4
-            save(data)
-            print('  Pix pago: pedido %s' % o.get('num'), flush=True)
-            _push_pix_paid(data, o)
-            break
-
-        if not found:
-            # Pix caiu depois do cliente cancelar: devolve o pedido já pago
-            for o in data.get('cancelled_orders', []):
-                if not is_mine(o):
-                    continue
-                if not _mp_amount_ok(pay, o):
-                    print('  aviso: pagamento %s não bate com o pedido cancelado %s'
-                          ' — não reabre' % (pid, o.get('num')), flush=True)
+        paid_o = None
+        try:
+            with state_tx():
+                data = load()
+                found = False
+                for o in data.get('orders', []):
+                    if not is_mine(o):
+                        continue
+                    found = True
+                    if o.get('paid'):
+                        break
+                    if not _mp_amount_ok(pay, o):
+                        print('  aviso: webhook do MP: pagamento %s com valor %s não bate com '
+                              'o pedido %s (total %.2f) — ignorado'
+                              % (pid, pay.get('transaction_amount'), o.get('num'),
+                                 float(o.get('total') or 0)), flush=True)
+                        break
+                    o['paid'] = True
+                    o['paidAt'] = int(time.time())
+                    o['paidVia'] = 'mp'
+                    if o.get('channel') == 'pdv':
+                        o['status'] = 4
+                    save(data)
+                    paid_o = o
                     break
-                o['paid'] = True
-                o['paidAt'] = int(time.time())
-                o['paidVia'] = 'mp'
-                o['reopened'] = True
-                o['status'] = 1
-                data['orders'].insert(0, o)
-                data['orders'] = data['orders'][:300]
-                data['cancelled_orders'] = [x for x in data['cancelled_orders'] if x is not o]
-                save(data)
-                print('  Pix pago (pedido cancelado): pedido %s reaberto' % o.get('num'), flush=True)
-                _push_pix_paid(data, o)
-                break
+
+                if not found:
+                    # Pix caiu depois do cliente cancelar: devolve o pedido já pago
+                    for o in data.get('cancelled_orders', []):
+                        if not is_mine(o):
+                            continue
+                        if not _mp_amount_ok(pay, o):
+                            print('  aviso: pagamento %s não bate com o pedido cancelado %s'
+                                  ' — não reabre' % (pid, o.get('num')), flush=True)
+                            break
+                        o['paid'] = True
+                        o['paidAt'] = int(time.time())
+                        o['paidVia'] = 'mp'
+                        o['reopened'] = True
+                        o['status'] = 1
+                        data['orders'].insert(0, o)
+                        data['orders'] = data['orders'][:300]
+                        data['cancelled_orders'] = [x for x in data['cancelled_orders'] if x is not o]
+                        save(data)
+                        paid_o = o
+                        break
+        except TimeoutError:
+            return self._json({'ok': True})   # o MP tenta de novo mais tarde
+
+        if paid_o is not None:
+            if paid_o.get('reopened'):
+                print('  Pix pago (pedido cancelado): pedido %s reaberto'
+                      % paid_o.get('num'), flush=True)
+            else:
+                print('  Pix pago: pedido %s' % paid_o.get('num'), flush=True)
+            _push_pix_paid(data, paid_o)
         return self._json({'ok': True})
 
     # ---------- GET ----------
@@ -3517,37 +3661,43 @@ class Handler(BaseHTTPRequestHandler):
         m = re.match(r'^/api/admin/orders/([\w-]+)$', path)
         if m:
             b = self._body()
-            data = load()
-            for o in data.get('orders', []):
-                if str(o.get('num')) == m.group(1):
-                    old = int(o.get('status') or 1)
-                    new = old
-                    if 'status' in b:
-                        try:
-                            st = int(b.get('status'))
-                        except (TypeError, ValueError):
-                            return self._err(400, 'status inválido')
-                        if st < 1 or st > 4:
-                            return self._err(400, 'status inválido')
-                        new = st
-                        o['status'] = st
-                        if st == 3:
-                            ensure_delivery_code(o)   # aviso "a caminho" leva o código
-                    # pagamento na entrega (dinheiro/cartão): o operador confirma
-                    # que o cliente pagou — o caixa passa a contar o pedido
-                    if b.get('paid') is True and not o.get('paid'):
-                        o['paid'] = True
-                        o['paidAt'] = int(time.time())
-                        o['paidVia'] = 'manual'
-                    save(data)
-                    if new == 4:
-                        _track_drop(data, o.get('num'))   # encerra o rastreio
-                    if new in (3, 4) and new != old:
-                        _push_notify(data, o, new)        # avisa o cliente (push)
-                        # agradecimento só na retirada aqui; delivery espera o motoboy
-                        _wa_notify(o, new, thanks=(o.get('mode') == 'pickup'))
-                    return self._json({'ok': True, 'order': o})
-            return self._err(404, 'pedido não encontrado')
+            try:
+                with state_tx():
+                    data = load()
+                    for o in data.get('orders', []):
+                        if str(o.get('num')) == m.group(1):
+                            old = int(o.get('status') or 1)
+                            new = old
+                            if 'status' in b:
+                                try:
+                                    st = int(b.get('status'))
+                                except (TypeError, ValueError):
+                                    return self._err(400, 'status inválido')
+                                if st < 1 or st > 4:
+                                    return self._err(400, 'status inválido')
+                                new = st
+                                o['status'] = st
+                                if st == 3:
+                                    ensure_delivery_code(o)   # aviso "a caminho" leva o código
+                            # pagamento na entrega (dinheiro/cartão): o operador confirma
+                            # que o cliente pagou — o caixa passa a contar o pedido
+                            if b.get('paid') is True and not o.get('paid'):
+                                o['paid'] = True
+                                o['paidAt'] = int(time.time())
+                                o['paidVia'] = 'manual'
+                            save(data)
+                            break
+                    else:
+                        return self._err(404, 'pedido não encontrado')
+            except TimeoutError:
+                return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+            if new == 4:
+                _track_drop(data, o.get('num'))   # encerra o rastreio
+            if new in (3, 4) and new != old:
+                _push_notify(data, o, new)        # avisa o cliente (push)
+                # agradecimento só na retirada aqui; delivery espera o motoboy
+                _wa_notify(o, new, thanks=(o.get('mode') == 'pickup'))
+            return self._json({'ok': True, 'order': o})
 
         return self._err(404, 'rota não encontrada')
 
@@ -3561,22 +3711,26 @@ class Handler(BaseHTTPRequestHandler):
         m = re.match(r'^/api/admin/orders/([\w-]+)$', path)
         if m:
             num = m.group(1)
-            data = load()
-            order = next((o for o in data.get('orders', []) if str(o.get('num')) == num), None)
-            if not order:
-                return self._err(404, 'pedido não encontrado')
-            data['orders'] = [o for o in data.get('orders', []) if o is not order]
-            # Pedido que ainda não foi entregue nem pago: a criação tinha
-            # reservado o estoque, então excluir devolve os itens à prateleira.
-            # Venda concluída é só limpeza de lista — o produto já saiu.
-            if (not order.get('paid') and not order.get('stockRestored')
-                    and int(order.get('status') or 1) < 4):
-                prods = {p['id']: p for p in data.get('products', [])}
-                for it in order.get('items') or []:
-                    p = prods.get(it.get('pid'))
-                    if p and p.get('stock') is not None:
-                        p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
-            save(data)
+            try:
+                with state_tx():
+                    data = load()
+                    order = next((o for o in data.get('orders', []) if str(o.get('num')) == num), None)
+                    if not order:
+                        return self._err(404, 'pedido não encontrado')
+                    data['orders'] = [o for o in data.get('orders', []) if o is not order]
+                    # Pedido que ainda não foi entregue nem pago: a criação tinha
+                    # reservado o estoque, então excluir devolve os itens à prateleira.
+                    # Venda concluída é só limpeza de lista — o produto já saiu.
+                    if (not order.get('paid') and not order.get('stockRestored')
+                            and int(order.get('status') or 1) < 4):
+                        prods = {p['id']: p for p in data.get('products', [])}
+                        for it in order.get('items') or []:
+                            p = prods.get(it.get('pid'))
+                            if p and p.get('stock') is not None:
+                                p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+                    save(data)
+            except TimeoutError:
+                return self._err(503, 'loja ocupada agora — tente de novo em instantes')
             # apaga também o rastreio (posição do motoboy, rota em cache)
             track = _track_all()
             track.get('orders', {}).pop(num, None)
@@ -4085,10 +4239,7 @@ class Handler(BaseHTTPRequestHandler):
                           'extras': [e['label'] for e in exs],
                           'note': str(it.get('note') or '')[:200]})
 
-        for it in clean:
-            p = prods[it['pid']]
-            if p.get('stock') is not None:
-                p['stock'] = max(0, p['stock'] - it['qty'])
+        # (a baixa de estoque acontece só dentro do state_tx, com o estado fresco)
 
         # retirada na loja: sem taxa, sem CEP e sem ponto de entrega
         cep = ''
@@ -4211,18 +4362,64 @@ class Handler(BaseHTTPRequestHandler):
                 order['addr'] = ', '.join(x for x in (_a['street'], _a.get('district'),
                                                       _a.get('city')) if x)[:200]
 
+        # Seção crítica: reconfere estoque e cupom no estado fresco, escolhe o
+        # número e grava. Assim dois pedidos simultâneos não pegam o mesmo
+        # número nem vendem o mesmo último item — o save de um não apaga o outro.
+        try:
+            with state_tx():
+                data = load()
+                prods = {p['id']: p for p in data['products']}
+                for bp in banner_products(data['store']):
+                    prods.setdefault(bp['id'], bp)
+                for it in clean:
+                    p = prods.get(it['pid'])
+                    if not p or p.get('active') is False:
+                        return self._err(409, 'produto indisponível: %s' % it['pid'])
+                    stock = p.get('stock')
+                    if stock is not None and stock < it['qty']:
+                        return self._err(409, 'sem estoque: %s' % p['name'])
+                if rule is not None and discount > 0:
+                    fresh = coupon_rule(data['store'], coupon)
+                    today = time.strftime('%Y-%m-%d')
+                    if (not fresh['active'] or (fresh['until'] and today > fresh['until'])
+                            or (fresh['maxUses'] and fresh['uses'] >= fresh['maxUses'])):
+                        return self._err(409, 'o cupom %s não está mais válido' % coupon)
+                # cancelados também contam na numeração: evita número repetido
+                nums = [int(o.get('num', 0)) for o in
+                        (data['orders'] + (data.get('cancelled_orders') or []))
+                        if str(o.get('num', '')).isdigit()]
+                order['num'] = str((max(nums) + 1) if nums else 1001)
+                for it in clean:
+                    p = prods[it['pid']]
+                    if p.get('stock') is not None:
+                        p['stock'] = max(0, p['stock'] - it['qty'])
+                if rule is not None and discount > 0:
+                    bump_coupon_use(data['store'], coupon)
+                data['orders'].insert(0, order)
+                data['orders'] = data['orders'][:300]
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+
         # Pix automático: cobra na conta do Mercado Pago configurada no painel.
-        # Se o MP falhar, o pedido é criado do mesmo jeito (pix fica de fora).
+        # Chamada de rede, fica fora do lock. Se o MP falhar, o pedido é criado
+        # do mesmo jeito (pix fica de fora).
         if order['pay'] == 'pix':
             pix = mp_pix(data, order, self._base_url())
             if pix:
                 order['pix'] = pix
+                try:
+                    with state_tx():
+                        d2 = load()
+                        for o2 in d2.get('orders', []):
+                            if str(o2.get('num')) == order['num']:
+                                o2['pix'] = pix
+                                save(d2)
+                                break
+                except Exception as e:
+                    print('  aviso: Pix do pedido %s criado mas não gravado (%s)'
+                          % (order['num'], e), flush=True)
 
-        if rule is not None and discount > 0:
-            bump_coupon_use(st, coupon)
-        data['orders'].insert(0, order)
-        data['orders'] = data['orders'][:300]
-        save(data)
         _push_notify_admin(data, order)
 
         # resposta pública: sem o mtoken (o link do motoboy só sai pelo painel)
@@ -4233,32 +4430,37 @@ class Handler(BaseHTTPRequestHandler):
         """Cliente desistiu do Pix: cancela e some com o pedido não pago."""
         if not rate_ok('cx:%s' % self._ip(), 20):
             return self._err(429, 'muitas tentativas, aguarde um instante')
-        data = load()
-        o = next((x for x in data.get('orders', [])
-                  if str(x.get('num')) == str(num)), None)
-        if not o or not _token_eq(str(b.get('t') or ''), o.get('token')):
-            return self._err(404, 'pedido não encontrado')
-        # confere no Mercado Pago sem o intervalo de 8 s: nunca apagar pedido pago
-        mp_verify(data, o, force=True)
-        if o.get('paid'):
-            return self._err(409, 'pagamento já confirmado — fale com a loja')
-        if int(o.get('status') or 1) >= 2:
-            return self._err(409, 'o pedido já entrou na produção')
-        prods = {p['id']: p for p in data.get('products', [])}
-        for it in o.get('items') or []:
-            p = prods.get(it.get('pid'))
-            if p and p.get('stock') is not None:
-                p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
-        # guarda um resumo do cancelado: se o Pix cair atrasado, o webhook
-        # encontra o pedido e o devolve em vez de perder o pagamento
-        stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
-                                      'fee', 'total', 'pay', 'token', 'pix', 'name',
-                                      'phone', 'addr', 'cep', 'time', 'createdAt',
-                                      'cashReceived', 'change')}
-        stub['cancelledAt'] = int(time.time())
-        data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
-        data['orders'] = [x for x in data['orders'] if x is not o]
-        save(data)
+        try:
+            with state_tx():
+                data = load()
+                o = next((x for x in data.get('orders', [])
+                          if str(x.get('num')) == str(num)), None)
+                if not o or not _token_eq(str(b.get('t') or ''), o.get('token')):
+                    return self._err(404, 'pedido não encontrado')
+                # confere no Mercado Pago sem o intervalo de 8 s: nunca apagar
+                # pedido pago. Se o webhook chegar junto, o lock decide quem vale.
+                mp_verify(data, o, force=True)
+                if o.get('paid'):
+                    return self._err(409, 'pagamento já confirmado — fale com a loja')
+                if int(o.get('status') or 1) >= 2:
+                    return self._err(409, 'o pedido já entrou na produção')
+                prods = {p['id']: p for p in data.get('products', [])}
+                for it in o.get('items') or []:
+                    p = prods.get(it.get('pid'))
+                    if p and p.get('stock') is not None:
+                        p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+                # guarda um resumo do cancelado: se o Pix cair atrasado, o webhook
+                # encontra o pedido e o devolve em vez de perder o pagamento
+                stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
+                                              'fee', 'total', 'pay', 'token', 'pix', 'name',
+                                              'phone', 'addr', 'cep', 'time', 'createdAt',
+                                              'cashReceived', 'change')}
+                stub['cancelledAt'] = int(time.time())
+                data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
+                data['orders'] = [x for x in data['orders'] if x is not o]
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
         print('  Pedido %s cancelado pelo cliente' % num, flush=True)
         return self._json({'ok': True})
 
@@ -4269,36 +4471,40 @@ class Handler(BaseHTTPRequestHandler):
         painel usa "Apagar", que só limpa a lista. Venda de balcão é a exceção:
         o operador pode corrigir um lançamento errado e receber o estoque de volta.
         O Pix em aberto é conferido no MP antes: pagamento que caiu não passa."""
-        data = load()
-        o = next((x for x in data.get('orders', [])
-                  if str(x.get('num')) == str(num)), None)
-        if not o:
-            return self._err(404, 'pedido não encontrado')
-        st_now = int(o.get('status') or 1)
-        is_pdv = o.get('channel') == 'pdv'
-        mp_verify(data, o, force=True)   # nunca cancelar um Pix pago sem saber
-        if not is_pdv and st_now >= 4:
-            return self._err(409, 'pedido já entregue — use Apagar para limpar a lista')
-        reason = str(b.get('reason') or '').strip()[:200] or 'store'
-        if not o.get('stockRestored'):
-            prods = {p['id']: p for p in data.get('products', [])}
-            for it in o.get('items') or []:
-                p = prods.get(it.get('pid'))
-                if p and p.get('stock') is not None:
-                    p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
-        # resumo para o cliente (o app mostra "cancelado pela loja") e para o
-        # webhook do Pix encontrar o pedido se o pagamento chegar atrasado
-        stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
-                                      'fee', 'total', 'pay', 'token', 'pix', 'name',
-                                      'phone', 'addr', 'cep', 'time', 'createdAt', 'paid',
-                                      'cashReceived', 'change')}
-        stub['cancelledAt'] = int(time.time())
-        stub['cancelReason'] = 'store'
-        stub['cancelNote'] = reason
-        stub['stockRestored'] = True
-        data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
-        data['orders'] = [x for x in data['orders'] if x is not o]
-        save(data)
+        try:
+            with state_tx():
+                data = load()
+                o = next((x for x in data.get('orders', [])
+                          if str(x.get('num')) == str(num)), None)
+                if not o:
+                    return self._err(404, 'pedido não encontrado')
+                st_now = int(o.get('status') or 1)
+                is_pdv = o.get('channel') == 'pdv'
+                mp_verify(data, o, force=True)   # nunca cancelar um Pix pago sem saber
+                if not is_pdv and st_now >= 4:
+                    return self._err(409, 'pedido já entregue — use Apagar para limpar a lista')
+                reason = str(b.get('reason') or '').strip()[:200] or 'store'
+                if not o.get('stockRestored'):
+                    prods = {p['id']: p for p in data.get('products', [])}
+                    for it in o.get('items') or []:
+                        p = prods.get(it.get('pid'))
+                        if p and p.get('stock') is not None:
+                            p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+                # resumo para o cliente (o app mostra "cancelado pela loja") e para o
+                # webhook do Pix encontrar o pedido se o pagamento chegar atrasado
+                stub = {k: o.get(k) for k in ('num', 'items', 'subtotal', 'discount', 'coupon',
+                                              'fee', 'total', 'pay', 'token', 'pix', 'name',
+                                              'phone', 'addr', 'cep', 'time', 'createdAt', 'paid',
+                                              'cashReceived', 'change')}
+                stub['cancelledAt'] = int(time.time())
+                stub['cancelReason'] = 'store'
+                stub['cancelNote'] = reason
+                stub['stockRestored'] = True
+                data['cancelled_orders'] = ([stub] + (data.get('cancelled_orders') or []))[:50]
+                data['orders'] = [x for x in data['orders'] if x is not o]
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
         _track_drop(data, num)
         _push_notify(data, o, 10)
         print('  Pedido %s cancelado no painel (%s)' % (num, reason), flush=True)
@@ -4310,108 +4516,116 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(items, list) or not items:
             return self._err(400, 'venda sem itens')
 
-        data = load()
-        prods = {p['id']: p for p in data['products']}
-        for bp in banner_products(data['store']):
-            prods.setdefault(bp['id'], bp)
-        subtotal = 0.0
-        clean = []
-
-        for it in items:
-            pid = it.get('pid')
-            p = prods.get(pid)
-            if not p:
-                return self._err(409, 'produto indisponível: %s' % pid)
-            try:
-                qty = max(1, min(50, int(it.get('qty') or 1)))
-            except (TypeError, ValueError):
-                return self._err(400, 'item inválido')
-            unit, sz, exs = item_price(p, data['store'], it.get('size'), it.get('extras'))
-            stock = p.get('stock')
-            if stock is not None and stock < qty:
-                return self._err(409, 'sem estoque: %s' % p['name'])
-            subtotal += unit * qty
-            clean.append({'pid': pid, 'name': p['name'], 'img': p.get('img', ''),
-                          'qty': qty, 'unit': unit,
-                          'size': sz['label'] if sz else None,
-                          'extras': [e['label'] for e in exs],
-                          'note': str(it.get('note') or '')[:200]})
-
+        # A venda toda roda sob o lock do estado: numeração, baixa de estoque
+        # e gravação precisam acontecer sobre o mesmo retrato do banco.
+        # (O Pix do MP é chamado aqui dentro — venda de balcão é uma ação
+        # interativa e rara, então segurar o lock é aceitável.)
         try:
-            disc = max(0.0, float(b.get('discount') or 0))
-        except (TypeError, ValueError):
-            return self._err(400, 'desconto inválido')
-        if b.get('discountType') == 'pct':
-            disc = subtotal * min(100.0, disc) / 100.0
-        disc = min(subtotal, round(disc, 2))
-        total = round(subtotal - disc, 2)
-        pay = str(b.get('pay') or 'cash')[:20]
+            with state_tx():
+                data = load()
+                prods = {p['id']: p for p in data['products']}
+                for bp in banner_products(data['store']):
+                    prods.setdefault(bp['id'], bp)
+                subtotal = 0.0
+                clean = []
 
-        # Dinheiro: o operador digita quanto o cliente entregou e o painel
-        # mostra o troco. O servidor confere antes de fechar a venda.
-        received = None
-        if pay == 'cash':
-            raw = b.get('received')
-            if raw not in (None, ''):
+                for it in items:
+                    pid = it.get('pid')
+                    p = prods.get(pid)
+                    if not p or p.get('active') is False:
+                        return self._err(409, 'produto indisponível: %s' % pid)
+                    try:
+                        qty = max(1, min(50, int(it.get('qty') or 1)))
+                    except (TypeError, ValueError):
+                        return self._err(400, 'item inválido')
+                    unit, sz, exs = item_price(p, data['store'], it.get('size'), it.get('extras'))
+                    stock = p.get('stock')
+                    if stock is not None and stock < qty:
+                        return self._err(409, 'sem estoque: %s' % p['name'])
+                    subtotal += unit * qty
+                    clean.append({'pid': pid, 'name': p['name'], 'img': p.get('img', ''),
+                                  'qty': qty, 'unit': unit,
+                                  'size': sz['label'] if sz else None,
+                                  'extras': [e['label'] for e in exs],
+                                  'note': str(it.get('note') or '')[:200]})
+
                 try:
-                    received = round(float(raw), 2)
+                    disc = max(0.0, float(b.get('discount') or 0))
                 except (TypeError, ValueError):
-                    return self._err(400, 'valor recebido inválido')
-                if received < total:
-                    return self._err(409, 'valor recebido (R$ %.2f) menor que o total' % total)
-                if received > 1000000:
-                    return self._err(400, 'valor recebido fora do limite')
-        change = round(received - total, 2) if received is not None else 0.0
+                    return self._err(400, 'desconto inválido')
+                if b.get('discountType') == 'pct':
+                    disc = subtotal * min(100.0, disc) / 100.0
+                disc = min(subtotal, round(disc, 2))
+                total = round(subtotal - disc, 2)
+                pay = str(b.get('pay') or 'cash')[:20]
 
-        nums = [int(o.get('num', 0)) for o in data['orders'] if str(o.get('num', '')).isdigit()]
-        num = (max(nums) + 1) if nums else 1001
+                # Dinheiro: o operador digita quanto o cliente entregou e o painel
+                # mostra o troco. O servidor confere antes de fechar a venda.
+                received = None
+                if pay == 'cash':
+                    raw = b.get('received')
+                    if raw not in (None, ''):
+                        try:
+                            received = round(float(raw), 2)
+                        except (TypeError, ValueError):
+                            return self._err(400, 'valor recebido inválido')
+                        if received < total:
+                            return self._err(409, 'valor recebido (R$ %.2f) menor que o total' % total)
+                        if received > 1000000:
+                            return self._err(400, 'valor recebido fora do limite')
+                change = round(received - total, 2) if received is not None else 0.0
 
-        order = {
-            'num': str(num),
-            'items': clean,
-            'subtotal': round(subtotal, 2),
-            'discount': round(disc, 2),
-            'fee': 0.0,
-            'total': total,
-            'cashReceived': received,
-            'change': change,
-            'pay': pay,
-            'name': str(b.get('name') or 'Balcão')[:60],
-            'phone': '',
-            'token': uuid.uuid4().hex[:16],
-            'mtoken': '',
-            'cep': '',
-            'km': None,
-            'feeSource': 'pdv',
-            'destLat': None,
-            'destLon': None,
-            'addr': 'Balcão',
-            'time': time.strftime('%H:%M'),
-            'createdAt': int(time.time()),
-            'status': 4 if pay != 'pix' else 1,
-            'paid': pay != 'pix',
-            'channel': 'pdv',
-            'note': str(b.get('note') or '')[:200]
-        }
-        if pay != 'pix':
-            order['paidVia'] = 'pdv'
-        else:
-            # QR do Mercado Pago: a venda só fecha quando o pagamento cai.
-            # Sem MP configurado é melhor recusar do que registrar fiado.
-            pix = mp_pix(data, order, self._base_url())
-            if not pix:
-                return self._err(409, 'Pix indisponível agora (Mercado Pago não configurado). '
-                                      'Use cartão ou dinheiro.')
-            order['pix'] = pix
+                nums = [int(o.get('num', 0)) for o in data['orders'] if str(o.get('num', '')).isdigit()]
+                num = (max(nums) + 1) if nums else 1001
 
-        for it in clean:
-            p = prods[it['pid']]
-            if p.get('stock') is not None:
-                p['stock'] = max(0, p['stock'] - it['qty'])
+                order = {
+                    'num': str(num),
+                    'items': clean,
+                    'subtotal': round(subtotal, 2),
+                    'discount': round(disc, 2),
+                    'fee': 0.0,
+                    'total': total,
+                    'cashReceived': received,
+                    'change': change,
+                    'pay': pay,
+                    'name': str(b.get('name') or 'Balcão')[:60],
+                    'phone': '',
+                    'token': uuid.uuid4().hex[:16],
+                    'mtoken': '',
+                    'cep': '',
+                    'km': None,
+                    'feeSource': 'pdv',
+                    'destLat': None,
+                    'destLon': None,
+                    'addr': 'Balcão',
+                    'time': time.strftime('%H:%M'),
+                    'createdAt': int(time.time()),
+                    'status': 4 if pay != 'pix' else 1,
+                    'paid': pay != 'pix',
+                    'channel': 'pdv',
+                    'note': str(b.get('note') or '')[:200]
+                }
+                if pay != 'pix':
+                    order['paidVia'] = 'pdv'
+                else:
+                    # QR do Mercado Pago: a venda só fecha quando o pagamento cai.
+                    # Sem MP configurado é melhor recusar do que registrar fiado.
+                    pix = mp_pix(data, order, self._base_url())
+                    if not pix:
+                        return self._err(409, 'Pix indisponível agora (Mercado Pago não configurado). '
+                                              'Use cartão ou dinheiro.')
+                    order['pix'] = pix
 
-        data['orders'].insert(0, order)
-        data['orders'] = data['orders'][:300]
-        save(data)
+                for it in clean:
+                    p = prods[it['pid']]
+                    if p.get('stock') is not None:
+                        p['stock'] = max(0, p['stock'] - it['qty'])
+
+                data['orders'].insert(0, order)
+                data['orders'] = data['orders'][:300]
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
         return self._json({'ok': True, 'order': order})
 
     def _pdv_find(self, data, num):
@@ -4433,35 +4647,43 @@ class Handler(BaseHTTPRequestHandler):
 
     def _pdv_mark_paid(self, num):
         """Operador viu o Pix cair antes do webhook: confirma na mão."""
-        data = load()
-        o = self._pdv_find(data, num)
-        if not o:
-            return self._err(404, 'venda não encontrada')
-        if not o.get('paid'):
-            o['paid'] = True
-            o['paidAt'] = int(time.time())
-            o['paidVia'] = 'manual'
-            o['status'] = 4
-            save(data)
-            print('  Venda %s: Pix confirmado pelo painel' % num, flush=True)
+        try:
+            with state_tx():
+                data = load()
+                o = self._pdv_find(data, num)
+                if not o:
+                    return self._err(404, 'venda não encontrada')
+                if not o.get('paid'):
+                    o['paid'] = True
+                    o['paidAt'] = int(time.time())
+                    o['paidVia'] = 'manual'
+                    o['status'] = 4
+                    save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
+        print('  Venda %s: Pix confirmado pelo painel' % num, flush=True)
         return self._json({'ok': True, 'order': o})
 
     def _pdv_cancel(self, num):
         """Desistiu do Pix no balcão: devolve o estoque e apaga a venda."""
-        data = load()
-        o = self._pdv_find(data, num)
-        if not o:
-            return self._err(404, 'venda não encontrada')
-        mp_verify(data, o, force=True)   # nunca apagar venda paga
-        if o.get('paid'):
-            return self._err(409, 'o Pix já foi pago — não dá para cancelar')
-        prods = {p['id']: p for p in data.get('products', [])}
-        for it in o.get('items') or []:
-            p = prods.get(it.get('pid'))
-            if p and p.get('stock') is not None:
-                p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
-        data['orders'] = [x for x in data['orders'] if x is not o]
-        save(data)
+        try:
+            with state_tx():
+                data = load()
+                o = self._pdv_find(data, num)
+                if not o:
+                    return self._err(404, 'venda não encontrada')
+                mp_verify(data, o, force=True)   # nunca apagar venda paga
+                if o.get('paid'):
+                    return self._err(409, 'o Pix já foi pago — não dá para cancelar')
+                prods = {p['id']: p for p in data.get('products', [])}
+                for it in o.get('items') or []:
+                    p = prods.get(it.get('pid'))
+                    if p and p.get('stock') is not None:
+                        p['stock'] = int(p['stock']) + int(it.get('qty') or 0)
+                data['orders'] = [x for x in data['orders'] if x is not o]
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
         print('  Venda %s cancelada no balcão' % num, flush=True)
         return self._json({'ok': True})
 
@@ -4543,25 +4765,34 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(400, 'status inválido')
         if want not in (3, 4):
             return self._err(400, 'status inválido')
-        cur = int(o.get('status') or 1)
-        if want < cur:
-            return self._err(409, 'o pedido já está em outra etapa')
-        if want == cur:
-            return self._json({'ok': True, 'order': public_order(o, hide_code=True)})
+        try:
+            with state_tx():
+                data = load()
+                o = next((x for x in data.get('orders', [])
+                          if str(x.get('num')) == num), None)
+                if not o:
+                    return self._err(404, 'link inválido ou expirado')
+                cur = int(o.get('status') or 1)
+                if want < cur:
+                    return self._err(409, 'o pedido já está em outra etapa')
+                if want == cur:
+                    return self._json({'ok': True, 'order': public_order(o, hide_code=True)})
 
-        # entregar exige o código que o cliente recebeu (WhatsApp + acompanhamento)
-        if want == 4 and o.get('mode') != 'pickup' and o.get('deliveryCode'):
-            if not rate_ok('mbcode:%s' % num[:12], 10):
-                return self._err(429, 'muitas tentativas de código — aguarde um minuto')
-            if not hmac.compare_digest(str(b.get('code') or '').strip(),
-                                       str(o.get('deliveryCode'))):
-                return self._err(400, 'código de entrega incorreto')
+                # entregar exige o código que o cliente recebeu (WhatsApp + acompanhamento)
+                if want == 4 and o.get('mode') != 'pickup' and o.get('deliveryCode'):
+                    if not rate_ok('mbcode:%s' % num[:12], 10):
+                        return self._err(429, 'muitas tentativas de código — aguarde um minuto')
+                    if not hmac.compare_digest(str(b.get('code') or '').strip(),
+                                               str(o.get('deliveryCode'))):
+                        return self._err(400, 'código de entrega incorreto')
 
-        o['status'] = want
-        if want == 3:
-            ensure_delivery_code(o)
-            o['deliveryAt'] = int(time.time())   # a ponte usa para casar respostas do cliente
-        save(data)
+                o['status'] = want
+                if want == 3:
+                    ensure_delivery_code(o)
+                    o['deliveryAt'] = int(time.time())   # a ponte usa para casar respostas do cliente
+                save(data)
+        except TimeoutError:
+            return self._err(503, 'loja ocupada agora — tente de novo em instantes')
         _push_notify(data, o, want)       # avisa o cliente (a caminho / entregue)
         _wa_notify(o, want, thanks=True)  # entregador confirmou — manda o agradecimento
         now = int(time.time())
@@ -4717,7 +4948,15 @@ def main():
     print('  🍰  Delícias do Aleff')
     print('  App ....... http://localhost:%d/' % PORT)
     print('  Painel .... http://localhost:%d/painel' % PORT)
-    print('  PIN ....... %s' % (current_pin() if not DB_MODE else 'definido no painel'))
+    try:
+        _stored = current_pin_hash()
+    except Exception:
+        _stored = ''
+    if not DB_MODE and _stored.startswith('plain:'):
+        _pin_msg = '%s (inicial — troque no painel)' % _stored[6:]
+    else:
+        _pin_msg = 'definido no painel (hash no banco)'
+    print('  PIN ....... %s' % _pin_msg)
     print('  Dados ..... %s' % ('Neon/Postgres' if DB_MODE else DATA_PATH))
     print('')
     try:

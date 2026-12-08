@@ -7,7 +7,8 @@
   <meta name="theme-color" content="#2B2118">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/painel/painel.css?v=20261206c">
+  <script src="/painel/theme.js?v=20261208a"></script>
+  <link rel="stylesheet" href="/painel/painel.css?v=20261208a">
 </head>
 <body>
 
@@ -53,6 +54,9 @@
       </div>
     </div>
     <div class="top-actions">
+      <button class="pill ghost theme-pill" id="themeToggle" type="button" aria-pressed="false" title="Alternar tema claro/escuro">
+        <span id="themeIco" aria-hidden="true">🌙</span><span id="themeTxt">Escuro</span>
+      </button>
       <button class="pill" id="openToggle" type="button">—</button>
       <a class="pill ghost accent" href="/pedidos/" target="_blank" rel="noopener">Pedidos ao vivo ↗</a>
       <a class="pill ghost" href="/" target="_blank" rel="noopener">Abrir app ↗</a>
@@ -61,15 +65,15 @@
   </header>
 
   <nav class="tabs" id="tabs">
-    <button type="button" class="tab is-active" data-tab="inicio">Início</button>
-    <button type="button" class="tab" data-tab="produtos">Produtos</button>
-    <button type="button" class="tab" data-tab="pdv">PDV</button>
-    <button type="button" class="tab" data-tab="estoque">Estoque</button>
-    <button type="button" class="tab" data-tab="pedidos">Pedidos <i class="dot-badge" id="ordersBadge" hidden>0</i></button>
-    <button type="button" class="tab" data-tab="caixa">Caixa</button>
-    <button type="button" class="tab" data-tab="avisos">Avisos</button>
-    <button type="button" class="tab" data-tab="loja">Loja</button>
-    <button type="button" class="tab" data-tab="whatsapp">WhatsApp</button>
+    <button type="button" class="tab is-active" data-tab="inicio"><span class="tico" aria-hidden="true">🏠</span>Início</button>
+    <button type="button" class="tab" data-tab="produtos"><span class="tico" aria-hidden="true">🍰</span>Produtos</button>
+    <button type="button" class="tab" data-tab="pdv"><span class="tico" aria-hidden="true">🛒</span>PDV</button>
+    <button type="button" class="tab" data-tab="estoque"><span class="tico" aria-hidden="true">📦</span>Estoque</button>
+    <button type="button" class="tab" data-tab="pedidos"><span class="tico" aria-hidden="true">🧾</span>Pedidos <i class="dot-badge" id="ordersBadge" hidden>0</i></button>
+    <button type="button" class="tab" data-tab="caixa"><span class="tico" aria-hidden="true">💰</span>Caixa</button>
+    <button type="button" class="tab" data-tab="avisos"><span class="tico" aria-hidden="true">📢</span>Avisos</button>
+    <button type="button" class="tab" data-tab="loja"><span class="tico" aria-hidden="true">🏪</span>Loja</button>
+    <button type="button" class="tab" data-tab="whatsapp"><span class="tico" aria-hidden="true">💬</span>WhatsApp</button>
   </nav>
 
   <main class="main">
@@ -790,7 +794,7 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261206d"></script>
+<script src="/painel/painel.js?v=20261208a"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>

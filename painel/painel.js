@@ -9,6 +9,26 @@
   var TAB_KEY = 'sc-admin-tab';
   var pin = localStorage.getItem(PIN_KEY) || '';
 
+  /* tema claro/escuro (o theme.js já aplicou antes da página pintar) */
+  (function () {
+    var btn = $('#themeToggle');
+    var ico = $('#themeIco');
+    var txt = $('#themeTxt');
+    function sync() {
+      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      if (ico) ico.textContent = dark ? '☀️' : '🌙';
+      if (txt) txt.textContent = dark ? 'Claro' : 'Escuro';
+      if (btn) btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    }
+    if (btn && window.PainelTheme) {
+      btn.addEventListener('click', function () {
+        window.PainelTheme.toggle();
+        sync();
+      });
+    }
+    sync();
+  })();
+
   var state = { store: {}, products: [], orders: [], mp: {} };
   var editing = null;          // id do produto em edição, 'new' ou null
   var editingImg = '';
