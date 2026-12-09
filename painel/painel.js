@@ -30,6 +30,9 @@
   })();
 
   var state = { store: {}, products: [], orders: [], mp: {}, couriers: [], courierOn: false };
+  /* ponto exato da loja marcado no mapa (aba Loja) */
+  var stOriginMap = null, stOriginMarker = null;
+  var stOriginLat = null, stOriginLon = null, stOriginCepLoaded = '';
   var editing = null;          // id do produto em edição, 'new' ou null
   var editingImg = '';
   var activeTab = 'inicio';
@@ -1224,6 +1227,10 @@
     $('#stUf').value = s.uf || '';
     $('#stEmail').value = s.email || '';
     $('#stOriginCep').value = s.originCep || '';
+    stOriginCepLoaded = String(s.originCep || '').replace(/\D/g, '');
+    stOriginLat = (s.originLat != null && isFinite(Number(s.originLat))) ? Number(s.originLat) : null;
+    stOriginLon = (s.originLon != null && isFinite(Number(s.originLon))) ? Number(s.originLon) : null;
+    syncOriginMap();
     $('#stMode').value = d.mode;
     $('#stBase').value = d.base;
     $('#stPerKm').value = d.perKm;
@@ -1246,6 +1253,64 @@
     renderCategoriesSection();
     renderCoupons();
   }
+
+  /* ---------------- ponto da loja no mapa ---------------- */
+
+  function setOriginPoint(lat, lon, byUser) {
+    stOriginLat = Math.round(Number(lat) * 1e6) / 1e6;
+    stOriginLon = Math.round(Number(lon) * 1e6) / 1e6;
+    if (stOriginMap) {
+      if (!stOriginMarker) {
+        stOriginMarker = L.marker([stOriginLat, stOriginLon], { draggable: true }).addTo(stOriginMap);
+        stOriginMarker.on('dragend', function () {
+          var p = stOriginMarker.getLatLng();
+          setOriginPoint(p.lat, p.lng, true);
+        });
+      } else {
+        stOriginMarker.setLatLng([stOriginLat, stOriginLon]);
+      }
+    }
+    if (byUser) {
+      var hint = $('#stOriginMapHint');
+      if (hint) hint.textContent = 'Ponto marcado — arraste o pino para ajustar e salve a Loja.';
+      lojaDirty = true;
+    }
+  }
+
+  function syncOriginMap() {
+    var box = $('#stOriginMap');
+    if (!box || typeof L === 'undefined') return;
+    if (!stOriginMap) {
+      stOriginMap = L.map(box, { zoomControl: true }).setView([-8.05, -34.9], 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '© OpenStreetMap'
+      }).addTo(stOriginMap);
+      stOriginMap.on('click', function (ev) {
+        setOriginPoint(ev.latlng.lat, ev.latlng.lng, true);
+      });
+    }
+    setTimeout(function () { stOriginMap.invalidateSize(); }, 80);
+    if (stOriginLat != null && stOriginLon != null) {
+      setOriginPoint(stOriginLat, stOriginLon, false);
+      stOriginMap.setView([stOriginLat, stOriginLon], Math.max(stOriginMap.getZoom(), 16));
+      var hint = $('#stOriginMapHint');
+      if (hint) hint.textContent = 'Ponto da loja salvo. Toque no mapa para ajustar.';
+    }
+  }
+
+  $('#stOriginCep').addEventListener('input', function () {
+    var v = this.value.replace(/\D/g, '');
+    if (v !== stOriginCepLoaded) {
+      /* CEP novo = outro lugar: descarta o ponto antigo até marcar de novo */
+      stOriginLat = stOriginLon = null;
+      if (stOriginMap && stOriginMarker) {
+        stOriginMap.removeLayer(stOriginMarker);
+        stOriginMarker = null;
+      }
+      var hint = $('#stOriginMapHint');
+      if (hint) hint.textContent = 'Toque no mapa para marcar o ponto exato de onde o motoboy sai.';
+    }
+  });
 
   /* ---------------- horário de funcionamento ---------------- */
 
@@ -2635,6 +2700,7 @@
     $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
     window.scrollTo(0, 0);
     if (name === 'whatsapp') waStart(); else waStop();
+    if (name === 'loja') setTimeout(function () { if (stOriginMap) stOriginMap.invalidateSize(); }, 60);
     if (name === 'pedidos') pollOrders();
     else if (name === 'loja' && lojaDirty) { /* mantém as edições abertas */ }
     else if (name !== 'whatsapp' && !skipLoad) loadAll();
@@ -3780,6 +3846,8 @@
       uf: $('#stUf').value.trim().toUpperCase().slice(0, 2),
       email: $('#stEmail').value.trim(),
       originCep: originCep,
+      originLat: stOriginLat,
+      originLon: stOriginLon,
       delivery: {
         mode: mode,
         base: parseFloat($('#stBase').value) || 0,

@@ -2426,6 +2426,21 @@
       }
       tmapLayers.done.setLatLngs(coords.slice(0, idx + 1));
       tmapLayers.left.setLatLngs(coords.slice(idx));
+
+      /* informação pedida no mapa: quanto falta e em quanto tempo */
+      var n = coords.length - 1;
+      var leftFrac = n > 0 ? (n - idx) / n : 0;
+      var etaEl = $('#trackEta');
+      if (etaEl) {
+        if (leftFrac > 0.02) {
+          var kmLeft = (Number(route.distanceM) || 0) * leftFrac / 1000;
+          var minLeft = Math.max(1, Math.round((Number(route.durationS) || 0) * leftFrac / 60));
+          etaEl.textContent = 'Na rota: ' + kmLeft.toFixed(1).replace('.', ',') +
+            ' km · ~' + minLeft + ' min';
+        } else {
+          etaEl.textContent = 'Chegando — o motoboy está pertinho 🛵';
+        }
+      }
     } else if (origin && dest && !near) {
       if (tmapLayers.done) { map.removeLayer(tmapLayers.done); tmapLayers.done = null; }
       if (tmapLayers.left) { map.removeLayer(tmapLayers.left); tmapLayers.left = null; }

@@ -119,6 +119,8 @@ TRACK_STALE = 45                 # sem ping por 45 s = "sem sinal"
 TRACK_KEEP = 300                 # mesmo limite de pedidos guardados
 ROUTE_FAIL_TTL = 600             # rota falhou: tenta de novo em 10 min
 OSRM_URL = 'https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f'
+ARC_GIS_URL = ('https://geocode.arcgis.com/arcgis/rest/services/'
+               'World/GeocodeServer/findAddressCandidates')
 _track_mem = None
 _route_locks = {}
 
@@ -1342,6 +1344,43 @@ def nominatim(cep, addr=None):
     return None
 
 
+def arcgis_coords(cep, addr=None):
+    """CEP → lat/lon no geocoder grátis da ArcGIS (fallback do Nominatim).
+
+    O Nominatim não indexa várias ruas de Recife; a ArcGIS devolve ao menos o
+    centro do CEP (nível de rua/bairro). Só aceita confiança alta.
+    """
+    addr = addr or {}
+    city = str(addr.get('city') or '').strip()
+    state = str(addr.get('state') or '').strip()
+    place = ', '.join(p for p in (city, state, 'Brasil') if p)
+    line = '%s-%s, %s' % (cep[:5], cep[5:], place)
+    q = {'f': 'json', 'maxLocations': '3',
+         'outFields': 'Addr_type', 'SingleLine': line}
+    try:
+        with GEO_RATE:
+            wait = GEO_MIN_INTERVAL - (time.time() - _geo_last[0])
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                d = _geo_json(ARC_GIS_URL + '?' + urlencode(q))
+            except Exception:
+                d = None
+            _geo_last[0] = time.time()
+    except Exception:
+        d = None
+    for c in ((d or {}).get('candidates') or []):
+        try:
+            lat = float((c.get('location') or {}).get('y'))
+            lon = float((c.get('location') or {}).get('x'))
+            score = float(c.get('score') or 0)
+        except (TypeError, ValueError):
+            continue
+        if score >= 90 and _inside_brazil(lat, lon):
+            return lat, lon
+    return None
+
+
 def _geo_store(cache):
     try:
         tmp = GEO_CACHE_PATH + '.tmp'
@@ -1377,19 +1416,21 @@ def resolve_cep(cep):
     with GEO_LOCK:
         ent = cache.get(cep)
     if isinstance(ent, dict):
-        ttl = GEO_FAIL_TTL if ent.get('reason') else GEO_TTL
+        # entrada sem coordenadas é tentada de novo em 1 h (pode ter sido
+        # cacheada antes de existir o fallback da ArcGIS)
+        ttl = GEO_FAIL_TTL if (ent.get('reason') or ent.get('lat') is None) else GEO_TTL
         if now - int(ent.get('ts') or 0) < ttl:
             return ent
 
     addr = viacep(cep)
     lat = lon = None
     if addr:
-        coords = nominatim(cep, addr)
+        coords = nominatim(cep, addr) or arcgis_coords(cep, addr)
         if coords:
             lat, lon = coords
 
-    ent = {'ts': now, 'addr': addr, 'lat': lat, 'lon': lon,
-           'reason': '' if addr else 'cep_not_found'}
+    reason = '' if lat is not None else ('geocode_failed' if addr else 'cep_not_found')
+    ent = {'ts': now, 'addr': addr, 'lat': lat, 'lon': lon, 'reason': reason}
     with GEO_LOCK:
         cache[cep] = ent
         if len(cache) > 2000:
@@ -4221,6 +4262,19 @@ class Handler(BaseHTTPRequestHandler):
                 st['originLat'] = None
                 st['originLon'] = None
             st['originCep'] = cep
+        # ponto exato da loja marcado no mapa do painel (tem prioridade sobre
+        # o CEP; some sozinho se o CEP for trocado)
+        for k in ('originLat', 'originLon'):
+            if k in b:
+                try:
+                    st[k] = None if b[k] in (None, '') else round(float(b[k]), 6)
+                except (TypeError, ValueError):
+                    pass
+        try:
+            if not _inside_brazil(float(st.get('originLat')), float(st.get('originLon'))):
+                st['originLat'] = st['originLon'] = None
+        except (TypeError, ValueError):
+            st['originLat'] = st['originLon'] = None
         if isinstance(b.get('delivery'), dict):
             d = b['delivery']
             cfg = delivery_cfg(st)

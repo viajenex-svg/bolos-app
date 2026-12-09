@@ -8,7 +8,8 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/icon-192.png?v=icone20261208">
   <script src="/painel/theme.js?v=20261208a"></script>
-  <link rel="stylesheet" href="/painel/painel.css?v=20261208d">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/painel/painel.css?v=20261209a">
 </head>
 <body>
 
@@ -400,6 +401,13 @@
 
           <h3 class="sub" style="margin:10px 0 0">Entrega por distância</h3>
                   <label class="field"><span>CEP da loja (origem)</span><input id="stOriginCep" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000"></label>
+                  <div class="origin-map-box">
+                    <div class="origin-map-head">
+                      <b>Ponto da loja no mapa</b>
+                      <span id="stOriginMapHint">Toque no mapa para marcar o ponto exato de onde o motoboy sai.</span>
+                    </div>
+                    <div class="origin-map" id="stOriginMap"></div>
+                  </div>
                   <label class="field"><span>Como cobrar</span>
                     <select id="stMode">
                       <option value="fixed">Taxa fixa (só o valor acima)</option>
@@ -838,7 +846,8 @@
 
 <div class="toast-p" id="toastP" role="status" aria-live="polite"></div>
 
-<script src="/painel/painel.js?v=20261208d"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/painel/painel.js?v=20261209a"></script>
 </body>
 <!-- painel desktop build 2 (2026-11-28) -->
 </html>
