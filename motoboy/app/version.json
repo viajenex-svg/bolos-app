@@ -1,7 +1,7 @@
 {
- "version": "1.0.0",
- "code": 1,
- "builtAt": "2026-12-08T21:10:11Z",
- "sha256": "33d1c7ac44a9e16da86ae93c950683547c3827044d80e2a58356ac1e6b7ff2ff",
+ "version": "1.0.1",
+ "code": 2,
+ "builtAt": "2026-12-09T06:18:55Z",
+ "sha256": "da0a43e15be5107c487aa09725d0b9cc4cb8534dfde9538fad02c31cd156d6ed",
  "size": 45417
 }
