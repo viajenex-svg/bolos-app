@@ -582,11 +582,29 @@ def db_execute(sql, params=()):
                 raise
 
 
-# Lock do estado: o advisory lock do Postgres vale para todas as instâncias
-# que gravam no mesmo banco (Fly e Render). O RLock cobre o modo arquivo e as
-# threads do próprio processo.
-STATE_TX_KEY = 0x626F6C6F73          # 'bolos'
+# Cadeado do estado no banco. NÃO use advisory lock: o Neon entrega o Postgres
+# atrás de um pgbouncer em modo transação, então o lock tomado numa conexão
+# pode "sumir" no unlock (que cai em outra conexão do pool) e ficar preso para
+# sempre — foi o que travou o painel em 2026-12-09. Aqui o cadeado é uma linha
+# com validade (lease): a tomada é um único UPDATE atômico, que o pgbouncer
+# entrega inteiro, e um processo morto só segura o cadeado até a validade passar.
+TX_LEASE_SECS = 30
 _STATE_TX_LOCK = threading.RLock()
+
+
+def _tx_try_acquire(owner):
+    rows = db_execute('''INSERT INTO app_state_lock (id, owner, expires)
+        VALUES (1, %s, now() + make_interval(secs => %s))
+        ON CONFLICT (id) DO UPDATE
+          SET owner = EXCLUDED.owner, expires = EXCLUDED.expires
+          WHERE app_state_lock.expires < now()
+        RETURNING owner''', (owner, TX_LEASE_SECS))
+    return bool(rows) and rows[0][0] == owner
+
+
+def _tx_release(owner):
+    db_execute('UPDATE app_state_lock SET expires = now() '
+               'WHERE id = 1 AND owner = %s', (owner,))
 
 
 @contextlib.contextmanager
@@ -601,31 +619,27 @@ def state_tx(timeout=15):
     Mantenha o bloco curto: chamadas de rede (Mercado Pago, CEP) ficam fora.
     """
     with _STATE_TX_LOCK:
-        conn = None
+        owner = None
         if DB_MODE:
+            owner = uuid.uuid4().hex
             deadline = time.time() + timeout
             while True:
                 try:
-                    conn = _db_conn()
-                    with conn.cursor() as cur:
-                        cur.execute('SELECT pg_try_advisory_lock(%s)', (STATE_TX_KEY,))
-                        if cur.fetchone()[0]:
-                            break
+                    if _tx_try_acquire(owner):
+                        break
                 except Exception:
                     _db_drop_conn()
-                    conn = None
                 if time.time() >= deadline:
                     raise TimeoutError('estado do banco ocupado')
                 time.sleep(0.05)
         try:
             yield
         finally:
-            if conn is not None:
+            if owner is not None:
                 try:
-                    with conn.cursor() as cur:
-                        cur.execute('SELECT pg_advisory_unlock(%s)', (STATE_TX_KEY,))
+                    _tx_release(owner)
                 except Exception:
-                    _db_drop_conn()
+                    pass
 
 
 
@@ -655,6 +669,10 @@ def db_init():
         mime text NOT NULL,
         content bytea NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now())''')
+    db_execute('''CREATE TABLE IF NOT EXISTS app_state_lock (
+        id integer PRIMARY KEY,
+        owner text NOT NULL,
+        expires timestamptz NOT NULL)''')
     if not db_execute('SELECT 1 FROM app_state WHERE id = 1'):
         seed = _seed_data()
         db_execute('INSERT INTO app_state (id, data) VALUES (1, %s::jsonb)',
