@@ -16,7 +16,7 @@ self.addEventListener('push', function (e) {
   var num = d.num ? String(d.num) : '';
   var title = d.title || (num ? 'Nova entrega #' + num + ' 🛵' : 'Nova entrega 🛵');
   var opts = {
-    body: d.body || 'Pode vir para a loja retirar o pedido.',
+    body: d.body || 'Toque para ver o endereço e o valor.',
     icon: '/icons/icon-192.png',
     badge: '/icons/apple-touch-icon.png',
     tag: d.tag || ('call-' + num),

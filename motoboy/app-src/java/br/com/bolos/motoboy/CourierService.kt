@@ -135,7 +135,7 @@ class CourierService : Service() {
             val st = o.optInt("status", 1)
             m[num] = st
             val calls = o.optInt("courierCalls", 0)
-            if (st < 4 && calls > 0) checkCall(num, calls)
+            if (st < 4 && calls > 0) checkCall(num, calls, o)
         }
         statuses = m
         updateLive()
@@ -159,12 +159,37 @@ class CourierService : Service() {
         }
     }
 
-    private fun checkCall(num: String, calls: Int) {
+    private fun checkCall(num: String, calls: Int, o: JSONObject) {
         val key = "calls_" + num
         val p = prefs()
         if (calls <= p.getInt(key, 0)) return
         p.edit().putInt(key, calls).apply()
-        notifyCall(num)
+        notifyCall(num, o)
+    }
+
+    /** "R$ 32,00" — sem depender do locale do aparelho. */
+    private fun brl(v: Double): String =
+        "R$ " + String.format(java.util.Locale.US, "%.2f", v).replace('.', ',')
+
+    /** Endereço + valor, igual ao aviso push do app web. */
+    private fun callText(o: JSONObject): String {
+        val parts = ArrayList<String>()
+        val sched = o.optString("scheduled").trim()
+        if (sched.length >= 16) {
+            parts.add("⏰ " + sched.substring(8, 10) + "/" + sched.substring(5, 7) +
+                      " " + sched.substring(11, 16))
+        }
+        var addr = o.optString("addr").trim().replace(Regex("\\s+"), " ")
+        if (addr.length > 90) addr = addr.substring(0, 87).trimEnd() + "…"
+        if (addr.isNotEmpty()) parts.add(addr)
+        val total = o.optDouble("total", 0.0)
+        parts.add(when {
+            o.optBoolean("paid") -> brl(total) + " já pago"
+            o.optString("pay") == "cash" && o.optDouble("change", 0.0) > 0.0 ->
+                brl(total) + " a receber · troco p/ " + brl(o.optDouble("cashReceived", 0.0))
+            else -> brl(total) + " a receber"
+        })
+        return parts.joinToString(" · ")
     }
 
     // ---------------- HTTP ----------------
@@ -244,7 +269,7 @@ class CourierService : Service() {
         } catch (e: Exception) {}
     }
 
-    private fun notifyCall(num: String) {
+    private fun notifyCall(num: String, o: JSONObject) {
         val url = base + "/motoboy/?o=" + enc(num) + "&m=" + enc(token)
         val i = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -254,7 +279,8 @@ class CourierService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CH_CALLS)
             .setContentTitle("Nova entrega #$num 🛵")
-            .setContentText("Pode vir para a loja retirar o pedido.")
+            .setContentText(callText(o))
+            .setStyle(Notification.BigTextStyle().bigText(callText(o)))
             .setSmallIcon(R.drawable.ic_stat_moto)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_CALL)

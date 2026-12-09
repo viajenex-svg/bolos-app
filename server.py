@@ -2290,11 +2290,38 @@ def _push_send_admin(payload, subs):
 _COURIER_PUSH_MAX = 3           # aparelhos por entregador
 
 
+def _brl(v):
+    try:
+        return 'R$ ' + ('%.2f' % float(v or 0)).replace('.', ',')
+    except (TypeError, ValueError):
+        return 'R$ 0,00'
+
+
 def _push_payload_call(order, courier):
+    """Aviso do motoboy já com endereço e valor — ele sai da loja sabendo
+    para onde vai e quanto receber, sem precisar abrir o app primeiro."""
     num = str(order.get('num') or '')
+    addr = ' '.join(str(order.get('addr') or '').split())
+    if len(addr) > 90:
+        addr = addr[:87].rstrip() + '…'
+    pay = str(order.get('pay') or '')
+    if order.get('paid'):
+        pay_txt = _brl(order.get('total')) + ' já pago'
+    elif pay == 'cash' and float(order.get('change') or 0) > 0:
+        pay_txt = (_brl(order.get('total')) + ' a receber · troco p/ '
+                   + _brl(order.get('cashReceived')))
+    else:
+        pay_txt = _brl(order.get('total')) + ' a receber'
+    parts = []
+    when = str(order.get('scheduled') or '').strip()
+    if len(when) >= 16 and when[4] == '-' and when[7] == '-':
+        parts.append('⏰ %s/%s %s' % (when[8:10], when[5:7], when[11:16]))
+    if addr:
+        parts.append(addr)
+    parts.append(pay_txt)
     return {'type': 'call',
             'title': 'Nova entrega #%s 🛵' % num,
-            'body': 'Pode vir para a loja retirar o pedido.',
+            'body': ' · '.join(parts),
             'tag': 'call-%s' % num, 'num': num,
             'calls': int(order.get('courierCalls') or 0),
             'calledAt': int(order.get('courierAt') or 0),
