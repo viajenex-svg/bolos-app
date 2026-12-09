@@ -26,6 +26,25 @@
     '<circle cx="36" cy="12" r="6.5" fill="#2b2118"/>' +
     '<path d="M35 8.5h4a3.5 3.5 0 0 1 0 7h-4z" fill="#cfe6f2"/>' +
     '</svg>';
+  /* pinos da loja e da casa no mapa */
+  var STORE_SVG = '<svg viewBox="0 0 40 48" aria-hidden="true">' +
+    '<ellipse cx="20" cy="45" rx="13" ry="2.5" fill="#2b2118" opacity=".18"/>' +
+    '<rect x="8" y="22" width="24" height="21" rx="2" fill="#fdf6ec" stroke="#2b2118" stroke-width="1.6"/>' +
+    '<path d="M5 22h30l-2.5-8h-25z" fill="#e2574c" stroke="#2b2118" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M11 14l-1.2 8M18.5 14l-.6 8M26 14l.6 8M33 14l1 8" stroke="#fdf6ec" stroke-width="2.4"/>' +
+    '<rect x="15.5" y="31" width="9" height="12" rx="1.5" fill="#2b2118"/>' +
+    '<rect x="10" y="26" width="5.5" height="4.5" rx="1" fill="#cfe6f2" stroke="#2b2118" stroke-width="1"/>' +
+    '<rect x="24.5" y="26" width="5.5" height="4.5" rx="1" fill="#cfe6f2" stroke="#2b2118" stroke-width="1"/>' +
+    '</svg>';
+  var HOME_SVG = '<svg viewBox="0 0 40 48" aria-hidden="true">' +
+    '<ellipse cx="20" cy="45" rx="13" ry="2.5" fill="#2b2118" opacity=".18"/>' +
+    '<rect x="27" y="8" width="4" height="7" rx="1" fill="#2b2118"/>' +
+    '<path d="M4 23L20 9l16 14" fill="#e2574c" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round"/>' +
+    '<rect x="9" y="22" width="22" height="21" rx="1.5" fill="#fdf6ec" stroke="#2b2118" stroke-width="1.6"/>' +
+    '<rect x="16.5" y="31" width="8" height="12" rx="1" fill="#8d5a3b" stroke="#2b2118" stroke-width="1.2"/>' +
+    '<rect x="11.5" y="26" width="4.5" height="4.5" rx="1" fill="#cfe6f2" stroke="#2b2118" stroke-width="1"/>' +
+    '<rect x="24" y="26" width="4.5" height="4.5" rx="1" fill="#cfe6f2" stroke="#2b2118" stroke-width="1"/>' +
+    '</svg>';
   var SEND_MS = 3000;    /* no máximo um envio a cada 3 s... */
   var SEND_M = 15;       /* ...ou quando andar mais de 15 m. */
   var POLL_MS = 30000;
@@ -519,14 +538,20 @@
     setTimeout(function () { if (S.map) S.map.invalidateSize(); }, 80);
 
     if (d.origin && !S.layers.origin) {
-      S.layers.origin = L.circleMarker([d.origin.lat, d.origin.lon], {
-        radius: 6, color: '#f6ece1', weight: 2, fillColor: '#2b2118', fillOpacity: 1
+      S.layers.origin = L.marker([d.origin.lat, d.origin.lon], {
+        icon: L.divIcon({ className: 'tl-pin', html: STORE_SVG,
+                          iconSize: [40, 48], iconAnchor: [20, 46] })
       }).addTo(m).bindPopup('Loja');
+    } else if (d.origin && S.layers.origin) {
+      S.layers.origin.setLatLng([d.origin.lat, d.origin.lon]);
     }
     if (d.dest && !S.layers.dest) {
-      S.layers.dest = L.circleMarker([d.dest.lat, d.dest.lon], {
-        radius: 8, color: '#3fbf6e', weight: 3, fillColor: '#3fbf6e', fillOpacity: 1
+      S.layers.dest = L.marker([d.dest.lat, d.dest.lon], {
+        icon: L.divIcon({ className: 'tl-pin', html: HOME_SVG,
+                          iconSize: [40, 48], iconAnchor: [20, 46] })
       }).addTo(m).bindPopup('Entregar aqui');
+    } else if (d.dest && S.layers.dest) {
+      S.layers.dest.setLatLng([d.dest.lat, d.dest.lon]);
     }
 
     var coords = d.route && d.route.coords && d.route.coords.length > 1 ? d.route.coords : null;

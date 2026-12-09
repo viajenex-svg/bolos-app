@@ -1171,6 +1171,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   75% { transform: scale(1.15); opacity: 0; }
   100% { transform: scale(1.15); opacity: 0; }
 }
+.tl-pin { background: none !important; border: 0 !important; }
+.tl-pin svg {
+  display: block; width: 40px; height: 48px;
+  filter: drop-shadow(0 3px 4px rgba(64, 38, 20, .3));
+}
 
 .track-total {
   display: flex;
