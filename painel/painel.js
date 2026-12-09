@@ -314,12 +314,28 @@
       return navigator.serviceWorker.register('/sw.js', { scope: '/' })
         .then(function () { return navigator.serviceWorker.ready; })
         .then(function (reg) {
-          return reg.pushManager.getSubscription().then(function (sub) {
-            if (sub) return sub;
+          var want = b64ToBytes(key);
+          function same(sub) {
+            try {
+              var cur = sub.options && sub.options.applicationServerKey;
+              if (!cur) return false;
+              var a = new Uint8Array(cur);
+              if (a.length !== want.length) return false;
+              for (var i = 0; i < a.length; i++) if (a[i] !== want[i]) return false;
+              return true;
+            } catch (e) { return false; }
+          }
+          function subNow() {
             return reg.pushManager.subscribe({
               userVisibleOnly: true,
-              applicationServerKey: b64ToBytes(key)
+              applicationServerKey: want
             });
+          }
+          return reg.pushManager.getSubscription().then(function (sub) {
+            if (sub && same(sub)) return sub;
+            if (!sub) return subNow();
+            /* inscrição antiga com outra chave VAPID: troca */
+            return sub.unsubscribe().then(subNow).catch(subNow);
           });
         });
     }).then(function (sub) {
