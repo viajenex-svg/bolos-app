@@ -3117,6 +3117,15 @@
         var o = d && d.order;
         if (!o) { toast('Não encontrei o pedido #' + num); return; }
         if (o.cancelled) { toast('O pedido #' + num + ' foi cancelado'); return; }
+        /* o pedido foi fechado pelo WhatsApp: o nome já está nele. Sem isso a
+           tela de boas-vindas abria por cima do rastreio pedindo o nome de novo */
+        if (!customerName() && o.name) {
+          store.customer = String(o.name).trim().replace(/\s+/g, ' ').slice(0, 40);
+          if (store.addr && !store.addr.name) store.addr.name = store.customer;
+          save();
+          renderGreeting();
+          if (gateOpen) { gateOpen = false; closeSheets(); }
+        }
         if (orderByNum(o.num)) { showTrack(o.num); return; }
         o.token = token;
         store.orders.unshift(o);
@@ -3180,7 +3189,12 @@
     if ($('#screen-' + nav.screen)) go(nav.screen);
   })();
 
-  if (!customerName()) setTimeout(function () { openWelcome(true); }, 450);
+  /* confere de novo na hora de abrir: o link do WhatsApp pode ter preenchido
+     o nome enquanto essa espera corria */
+  if (!customerName()) setTimeout(function () {
+    if (customerName()) return;
+    openWelcome(true);
+  }, 450);
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
