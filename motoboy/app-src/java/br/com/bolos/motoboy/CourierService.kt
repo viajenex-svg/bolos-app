@@ -80,7 +80,7 @@ class CourierService : Service() {
         locMgr = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             try {
-                locMgr?.requestLocationUpdates(p, 5000L, 10f, locListener, Looper.getMainLooper())
+                locMgr?.requestLocationUpdates(p, 3000L, 5f, locListener, Looper.getMainLooper())
             } catch (e: Exception) {
                 // provedor indisponível neste aparelho — segue com o outro
             }
@@ -108,7 +108,7 @@ class CourierService : Service() {
             while (running.get()) {
                 try {
                     if (tick % 9 == 0) pollOrders()   // ~45 s
-                    if (tick % 2 == 0) sendLocation() // ~10 s
+                    sendLocation()                    // a cada ciclo (~5 s)
                 } catch (e: Exception) {
                     // sem rede, servidor fora etc. — tenta de novo no próximo ciclo
                 }

@@ -2218,7 +2218,7 @@
   var tmapFitted = false;
   var tmapAnim = null;
   var tmapLast = null;              /* última posição animada [lat,lon] */
-  var TMAP_MS = 7000;
+  var TMAP_MS = 3000;
 
   /* entregador de moto (boneco em SVG) no marcador do mapa */
   var RIDER_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true">' +

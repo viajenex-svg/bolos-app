@@ -26,8 +26,8 @@
     '<circle cx="36" cy="12" r="6.5" fill="#2b2118"/>' +
     '<path d="M35 8.5h4a3.5 3.5 0 0 1 0 7h-4z" fill="#cfe6f2"/>' +
     '</svg>';
-  var SEND_MS = 10000;   /* no máximo um envio a cada 10 s... */
-  var SEND_M = 25;       /* ...ou quando andar mais de 25 m. */
+  var SEND_MS = 3000;    /* no máximo um envio a cada 3 s... */
+  var SEND_M = 15;       /* ...ou quando andar mais de 15 m. */
   var POLL_MS = 30000;
 
   var $ = function (id) { return document.getElementById(id); };
