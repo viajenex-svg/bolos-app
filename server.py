@@ -2487,7 +2487,11 @@ def _phone_digits(s):
 
 
 def _phone_same(order_phone, phone):
-    """Compara dígitos completos; aceita com/sem prefixo 55."""
+    """Compara telefones; aceita com/sem prefixo 55 e com/sem o 9º dígito.
+
+    O WhatsApp às vezes devolve o celular brasileiro sem o 9 (55 81 8580-1463
+    em vez de 55 81 98580-1463); é a mesma linha e o pedido tem que ser achado.
+    """
     a, b = _phone_digits(order_phone), _phone_digits(phone)
     if len(a) < 8 or len(b) < 8:
         return False
@@ -2495,7 +2499,14 @@ def _phone_same(order_phone, phone):
         return True
     aa = a[2:] if a.startswith('55') and len(a) > 10 else a
     bb = b[2:] if b.startswith('55') and len(b) > 10 else b
-    return aa == bb
+    if aa == bb:
+        return True
+    # mesmo DDD, mesmo final, diferindo só pelo 9º dígito
+    if len(aa) >= 10 and len(aa) == len(bb) + 1 and aa[2] == '9' and aa[:2] == bb[:2] and aa[3:] == bb[2:]:
+        return True
+    if len(bb) >= 10 and len(bb) == len(aa) + 1 and bb[2] == '9' and bb[:2] == aa[:2] and bb[3:] == aa[2:]:
+        return True
+    return False
 
 
 def _active_delivery(data, phone):
@@ -4073,8 +4084,8 @@ class Handler(BaseHTTPRequestHandler):
                       if str(x.get('num')) == num), None)
             if not o or not _token_eq(token, o.get('token')):
                 return self._err(404, 'pedido não encontrado')
-            if int(o.get('status') or 1) >= 4:
-                return self._err(409, 'pedido já entregue')
+            # guarda a inscrição mesmo se o pedido já avançou: um pedido novo com
+            # o mesmo número (ou uma aba aberta há tempo) não pode ficar sem aviso
             subs = [s for s in (o.get('push_subs') or [])
                     if s.get('endpoint') != sub['endpoint']]
             subs.append(sub)
