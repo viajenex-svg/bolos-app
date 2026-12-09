@@ -302,6 +302,28 @@ body.menu-lock { overflow: hidden; }
   opacity: 1;
   transition: opacity .16s;
 }
+
+/* grupos do menu (Operação / Configurações) */
+.tabs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tabs-group + .tabs-group {
+  margin-top: 9px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+.tabs-group-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 2px 14px 5px;
+  opacity: 1;
+  transition: opacity .16s;
+}
 .side-toggle {
   flex: 0 0 auto;
   width: 26px;
@@ -1350,6 +1372,8 @@ body.menu-lock { overflow: hidden; }
   .app.side-min .tabs { padding: 6px; }
   .app.side-min .tabs-head { justify-content: center; padding: 3px 0 9px; }
   .app.side-min .tabs-title { opacity: 0; width: 0; overflow: hidden; }
+  .app.side-min .tabs-group-title { opacity: 0; height: 0; padding: 0; overflow: hidden; }
+  .app.side-min .tabs-group + .tabs-group { margin-top: 6px; padding-top: 6px; }
   .app.side-min .tab { justify-content: center; padding: 12px 0; }
   .app.side-min .tlabel { max-width: 0; opacity: 0; transform: translateX(-8px); transition-delay: 0s; }
   .app.side-min .tab .tico { font-size: 19px; }
