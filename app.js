@@ -2432,12 +2432,17 @@
   /* ---------------- status real do pedido (aviso "saiu para entrega") ---------------- */
 
   var orderPolls = {};
+  /* link de acompanhamento aberto nesta visita: a limpeza remota do painel não
+     pode apagar o pedido que o cliente abriu agora (veja applyMenu) */
+  var linkImport = null;
   var alertTimer = null;
   var alertNum = null;
 
   function orderByNum(num) {
+    /* o número chega como texto pelo link (?pedido=1001) e pode estar salvo como
+       número no aparelho — compara sempre como texto */
     for (var k = 0; k < store.orders.length; k++) {
-      if (store.orders[k].num === num) return store.orders[k];
+      if (String(store.orders[k].num) === String(num)) return store.orders[k];
     }
     return null;
   }
@@ -2978,10 +2983,19 @@
     var seenReset = '';
     try { seenReset = localStorage.getItem('sc-reset-id') || ''; } catch (e) {}
     if (resetId && resetId !== seenReset) {
+      /* o pedido do link aberto agora não é histórico: mantém ele e o nome,
+         senão a limpeza tirava o cliente da tela de acompanhamento */
+      var keep = null;
+      if (linkImport) {
+        for (var ki = 0; ki < store.orders.length; ki++) {
+          if (String(store.orders[ki].num) === String(linkImport.num)) { keep = store.orders[ki]; break; }
+        }
+      }
       Object.keys(orderPolls).forEach(stopOrderPoll);
       try { sessionStorage.removeItem(NAV_KEY); } catch (e) {}
-      store.orders = [];
-      store.customer = '';
+      store.orders = keep ? [keep] : [];
+      store.customer = keep && keep.name
+        ? String(keep.name).trim().replace(/\s+/g, ' ').slice(0, 40) : '';
       store.addresses = [];
       store.cart = [];
       store.coupon = null;
@@ -2992,7 +3006,13 @@
       $('#locLabel').textContent = 'Entregar em';
       $('#profileAddr').textContent = 'Definir endereço';
       renderBadge();
-      if (current === 'track') go('home');
+      if (keep) {
+        renderGreeting();
+        if (current === 'track') showTrack(keep.num);
+        if (keep.token && (Number(keep.status) || 1) < 4) startOrderPoll(keep.num);
+      } else if (current === 'track') {
+        go('home');
+      }
       try { localStorage.setItem('sc-reset-id', resetId); } catch (e) {}
     }
 
@@ -3169,6 +3189,7 @@
       pushNum = qs.get('pedido');
       pushTok = qs.get('t') || '';
     } catch (e) {}
+    if (pushNum && pushTok) linkImport = { num: pushNum };
     if (pushNum && pushTok && !orderByNum(pushNum)) {
       importOrderLink(pushNum, pushTok);
       return;

@@ -1,7 +1,7 @@
 /* Delícias do Aleff · Bolos — service worker (v34)
    pré-cache do app shell, cache-first com atualização em segundo plano */
 
-var CACHE = 'sc-bolos-20261208icone';
+var CACHE = 'sc-bolos-20261209link';
 
 var SHELL = [
   './',
