@@ -42,12 +42,13 @@ command -v keytool >/dev/null || fail "keytool não encontrado"
 KEYPASS="${BOLOS_APK_KEYPASS:-}"
 if [[ -z "$KEYPASS" ]]; then
   if [[ -f "$KEYSTORE" ]]; then
-    fail "defina BOLOS_APK_KEYPASS com a senha de $KEYSTORE"
+    read -rsp "Senha da keystore $KEYSTORE: " KEYPASS; echo
+  else
+    read -rsp "Senha nova para a keystore $KEYSTORE: " KEYPASS; echo
+    read -rsp "Repita a senha: " KEYPASS2; echo
+    [[ "$KEYPASS" == "$KEYPASS2" ]] || fail "as senhas não conferem"
+    unset KEYPASS2
   fi
-  read -rsp "Senha nova para a keystore $KEYSTORE: " KEYPASS; echo
-  read -rsp "Repita a senha: " KEYPASS2; echo
-  [[ "$KEYPASS" == "$KEYPASS2" ]] || fail "as senhas não conferem"
-  unset KEYPASS2
 fi
 
 mkdir -p "$BUILD" "$OUTDIR"

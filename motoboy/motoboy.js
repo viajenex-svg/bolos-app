@@ -384,6 +384,8 @@
       });
   }
 
+  var doneTimer = null;
+
   function finishUI() {
     S.status = 4;
     stopAll();
@@ -394,6 +396,26 @@
     $('loading').hidden = true;
     $('errorCard').hidden = true;
     $('doneCard').hidden = false;
+
+    /* Quem abriu o pedido pela lista ("Minhas entregas") entregou e quer
+       ver as próximas: mostra o botão e volta sozinho em 6 s. */
+    var back = $('doneBack');
+    var msg = $('doneMsg');
+    if (doneTimer) { clearTimeout(doneTimer); doneTimer = null; }
+    if (ctoken) {
+      var url = '/motoboy/?m=' + encodeURIComponent(ctoken);
+      back.href = url;
+      back.hidden = false;
+      msg.textContent = 'O cliente já viu o pedido como entregue. ' +
+        'Voltando para as suas entregas…';
+      doneTimer = setTimeout(function () {
+        doneTimer = null;
+        location.href = url;
+      }, 6000);
+    } else {
+      back.hidden = true;
+      msg.textContent = 'O cliente já viu o pedido como entregue. Pode fechar esta página.';
+    }
   }
 
   /* ---------------- carregar ---------------- */
