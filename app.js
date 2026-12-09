@@ -1994,13 +1994,37 @@
     });
   }
 
+  /* a inscrição guardada no aparelho pode ser de uma chave VAPID antiga:
+     o navegador descarta esses avisos sem devolver erro ao servidor. */
+  function keyMatches(sub, want) {
+    try {
+      var cur = sub.options && sub.options.applicationServerKey;
+      if (!cur) return false;
+      var a = new Uint8Array(cur);
+      if (a.length !== want.length) return false;
+      for (var i = 0; i < a.length; i++) if (a[i] !== want[i]) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function subscribeWith(reg, want) {
+    return reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: want
+    });
+  }
+
   function freshSubscription(key) {
+    var want = b64ToBytes(key);
     return navigator.serviceWorker.ready.then(function (reg) {
       return reg.pushManager.getSubscription().then(function (sub) {
-        if (sub) return sub;
-        return reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: b64ToBytes(key)
+        if (sub && keyMatches(sub, want)) return sub;
+        if (!sub) return subscribeWith(reg, want);
+        /* inscrição antiga com outra chave: troca por uma nova */
+        return sub.unsubscribe().then(function () {
+          return subscribeWith(reg, want);
+        }).catch(function () {
+          return subscribeWith(reg, want);
         });
       });
     });
