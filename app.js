@@ -1753,14 +1753,22 @@
     $('#trackCancel').hidden = !!order.paid || intStatus(order) >= 2;
   }
 
-  /* código que o cliente informa ao entregador (só aparece a caminho) */
+  /* código que o cliente informa ao entregador (só quando ele está perto) */
   function renderTrackCode(order) {
     var box = $('#trackCode');
     if (!box) return;
+    var hint = $('#trackCodeHint');
+    var delivery = !!order && order.mode !== 'pickup';
+    var step = order ? intStatus(order) : 1;
     var code = String((order && order.deliveryCode) || '').replace(/\D/g, '');
-    var on = !!(code && order.mode !== 'pickup' && intStatus(order) === 3);
+    /* o servidor só manda o código a ~1 minuto do destino (ou quando o
+       motoboy toca em "Cheguei"); a trava abaixo também esconde códigos
+       já salvos em pedidos antigos até esse momento */
+    var revealed = !!(order && (order.near || order.arrived));
+    var on = !!(code && delivery && step === 3 && revealed);
     box.hidden = !on;
     if (on) $('#trackCodeNum').textContent = code;
+    if (hint) hint.hidden = !(delivery && step === 3 && !on);
   }
 
   /* desistiu do Pix: cancela no servidor e tira o pedido do histórico local */
@@ -2653,13 +2661,23 @@
       }
       if (current === 'track' && $('#trackNum').textContent === '#' + num) renderTrackPix(o);
     }
+    /* motoboy perto/chegou: guarda a marca local (ela libera o código) */
+    if (info && (info.near || info.arrived)) {
+      var flagged = false;
+      if (info.near && !o.near) { o.near = true; flagged = true; }
+      if (info.arrived && !o.arrived) { o.arrived = true; flagged = true; }
+      if (flagged) {
+        save();
+        if (current === 'track' && $('#trackNum').textContent === '#' + num) renderTrackCode(o);
+      }
+    }
     if (info && info.deliveryCode !== undefined) {
       var dcode = String(info.deliveryCode || '').replace(/\D/g, '');
       if (dcode && dcode !== String(o.deliveryCode || '')) {
         o.deliveryCode = dcode;
         save();
       }
-      /* o código pode chegar com o status já em "a caminho" */
+      /* o código chega junto com o aviso de "1 minuto" */
       if (current === 'track' && $('#trackNum').textContent === '#' + num) renderTrackCode(o);
     }
     var st = Math.min(4, Math.max(1, Number(raw) || 1));

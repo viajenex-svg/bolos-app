@@ -1842,9 +1842,12 @@ def public_order(o, hide_code=False):
     if (int(o.get('status') or 1) == 3 and o.get('mode') != 'pickup'
             and o.get('arrivedAt')):
         out['arrived'] = True
+    # o código só é liberado quando o entregador está a ~1 minuto (nearAt)
+    # ou já avisou que chegou — antes disso o cliente nem recebe o número
     code = str(o.get('deliveryCode') or '')
+    revealed = bool(o.get('nearAt') or o.get('arrivedAt'))
     if (code and not hide_code and int(o.get('status') or 1) >= 3
-            and o.get('mode') != 'pickup'):
+            and o.get('mode') != 'pickup' and revealed):
         out['deliveryCode'] = code
     pix = o.get('pix')
     if pix and not o.get('paid'):
@@ -2156,7 +2159,8 @@ def _push_payload(num, status, pickup=False, code=''):
         title, body = 'Encomenda pronta! 🏪', 'Seu pedido #%s já pode ser retirado na loja.' % num
     else:
         title, body = 'Saiu para entrega! 🛵', 'Seu pedido #%s está a caminho.' % num
-    if code and not pickup and status in (3, 12):
+    # o código vai só no aviso de "1 minuto" (11) e no "chegou" (12)
+    if code and not pickup and status in (11, 12):
         body += ' Código de entrega: %s.' % code
     return {'title': title, 'body': body, 'tag': 'order-%s' % num,
             'url': './?pedido=%s' % quote(num), 'num': num, 'status': status}
@@ -2470,12 +2474,8 @@ def _wa_texts(order, status, thanks=True):
     hi = 'Olá' + (' ' + first if first else '') + '! '
     if status == 3:
         tail = ' está pronto para retirada' if pickup else ' saiu para entrega, já está a caminho.'
-        out = [hi + 'Seu pedido #' + num + tail]
-        code = str(order.get('deliveryCode') or '')
-        if code and not pickup:
-            out.append('Código de entrega do pedido #' + num + ': ' + code +
-                       '. Informe ao entregador quando receber.')
-        return out
+        # o código de entrega não vai aqui: sai junto com o aviso de "1 minuto"
+        return [hi + 'Seu pedido #' + num + tail]
     if status == 4:
         tail = ' foi retirado. Obrigado!' if pickup else ' foi entregue. Bom apetite!'
         out = [hi + 'Seu pedido #' + num + tail]
@@ -2528,6 +2528,9 @@ def _wa_near(order, data=None):
     first = str(order.get('name') or '').strip().split(' ')[0]
     text = ('Olá' + (' ' + first if first else '') + '! Seu pedido #' + num
             + ' está a 1 minuto de você. Já está chegando!')
+    code = str(order.get('deliveryCode') or '')
+    if code:
+        text += ' Código de entrega: ' + code + '.'
 
     def run():
         status, _ = _wa_http('POST', '/send', {'phone': phone, 'text': text,
