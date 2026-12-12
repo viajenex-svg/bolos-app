@@ -1932,7 +1932,7 @@
     var idx = rows.indexOf(row);
     if (idx > -1) list.splice(idx, 1);
     state.store.categories = list;
-    renderCats();
+    renderCats(list); /* sem a lista, o catsDirty releria o DOM e a linha voltaria */
   });
 
   /* ---------------- mais pedidos ---------------- */
