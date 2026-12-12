@@ -315,6 +315,8 @@
   doc.addEventListener('click', function (e) {
     var el = e.target.closest('[data-goto]');
     if (!el) return;
+    var pid = el.getAttribute('data-prod');
+    if (pid) { openProduct(pid); return; }
     var cat = el.getAttribute('data-cat');
     if (cat && cat !== 'all') {
       activeCat = cat;
@@ -597,16 +599,19 @@
         '</div>';
 
       var goto = b.goto && b.goto !== 'all' ? ' data-cat="' + esc(b.goto) + '"' : '';
+      /* banner com preço e nome também é produto: tocar abre a ficha para adicionar */
+      var prod = (Number(b.price) > 0 && b.pname)
+        ? ' data-prod="bn_' + esc(b.id) + '"' : '';
 
       // Com foto: ela ocupa o slide inteiro, no formato da própria imagem.
       if (b.img) {
         var style = 'background-image:url(' + esc(b.img) + ')';
         return '<article class="promo promo-art' + (hasCopy ? ' has-copy' : '') +
-          '" data-goto="menu"' + goto + ' style="' + style + '">' +
+          '" data-goto="menu"' + goto + prod + ' style="' + style + '">' +
           (hasCopy ? copy : '') + '</article>';
       }
 
-      return '<article class="promo" data-goto="menu"' + goto + '>' + copy + '</article>';
+      return '<article class="promo" data-goto="menu"' + goto + prod + '>' + copy + '</article>';
     }).join('');
 
     var dots = $('#promoDots');

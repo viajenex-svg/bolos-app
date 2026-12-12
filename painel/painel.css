@@ -978,6 +978,20 @@ body.menu-lock { overflow: hidden; }
   color: var(--muted);
 }
 .cat-ico-btn img { width: 100%; height: 100%; object-fit: cover; }
+.cat-move { display: inline-flex; flex-direction: column; gap: 2px; flex: none; }
+.cat-move .mv {
+  width: 24px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+.cat-move .mv:disabled { opacity: .35; cursor: default; }
 .cat-ico-emoji { font-size: 21px; line-height: 1; }
 .cat-ico-empty { font-size: 19px; line-height: 1; color: var(--muted); }
 

@@ -1815,8 +1815,12 @@
     if (!box) return;
     if (iconPickRow) closeIconPicker();
     var items = Array.isArray(list) ? list : catList();
-    box.innerHTML = items.map(function (c) {
+    box.innerHTML = items.map(function (c, i) {
       return '<div class="coupon-row cat-row" data-id="' + esc(c.id || '') + '">' +
+        '<span class="cat-move">' +
+          '<button type="button" class="mv" data-move="up"' + (i === 0 ? ' disabled' : '') + ' aria-label="Mover para cima" title="Mover para cima">▲</button>' +
+          '<button type="button" class="mv" data-move="down"' + (i === items.length - 1 ? ' disabled' : '') + ' aria-label="Mover para baixo" title="Mover para baixo">▼</button>' +
+        '</span>' +
         '<input class="code cat-name" type="text" maxlength="30" value="' + esc(c.label || '') + '" placeholder="Ex.: Salgados" aria-label="Nome da categoria">' +
         '<input class="pct cat-short" type="text" maxlength="12" value="' + esc(c.short || '') + '" placeholder="Abrev." aria-label="Abreviação para os botões">' +
         '<input class="cat-emoji" type="hidden" value="' + esc(c.icon || '') + '">' +
@@ -1829,7 +1833,7 @@
 
   $('#addCat').addEventListener('click', function () {
     var list = rowsCats();
-    if (list.length >= 12) { toast('Máximo de 12 categorias'); return; }
+    if (list.length >= 14) { toast('Máximo de 14 categorias'); return; }
     catsDirty = true;
     list.push({ id: '', label: '', short: '', icon: '' });
     state.store.categories = list;
@@ -1885,7 +1889,18 @@
 
   $('#catList').addEventListener('click', function (e) {
     var pick = e.target.closest('[data-pick]');
-    if (pick) openIconPicker(pick.closest('.cat-row'));
+    if (pick) { openIconPicker(pick.closest('.cat-row')); return; }
+    var mv = e.target.closest('[data-move]');
+    if (!mv || mv.disabled) return;
+    var list = rowsCats();
+    var rows = $$('#catList .cat-row');
+    var idx = rows.indexOf(mv.closest('.cat-row'));
+    var to = idx + (mv.getAttribute('data-move') === 'up' ? -1 : 1);
+    if (idx < 0 || to < 0 || to >= list.length) return;
+    var tmp = list[idx]; list[idx] = list[to]; list[to] = tmp;
+    catsDirty = true;
+    state.store.categories = list;
+    renderCats(list);
   });
 
   $('#catIconGrid').addEventListener('click', function (e) {

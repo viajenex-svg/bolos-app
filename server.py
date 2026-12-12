@@ -1019,7 +1019,7 @@ def cats_cfg(st, raw=None):
     if not isinstance(src, list):
         return [dict(c) for c in DEFAULT_CATS]
     out = []
-    for c in src[:12]:
+    for c in src[:14]:
         if not isinstance(c, dict):
             continue
         label = str(c.get('label') or '').strip()[:30]
