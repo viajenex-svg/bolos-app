@@ -1031,7 +1031,7 @@ def cats_cfg(st, raw=None):
         while cid in taken:
             cid = '%s-%d' % (base, n)
             n += 1
-        icon = str(c.get('icon') or '').strip()[:8]
+        icon = str(c.get('icon') or '').strip()[:32]
         out.append({'id': cid, 'label': label, 'short': str(c.get('short') or '').strip()[:12],
                     'icon': icon})
     return out
