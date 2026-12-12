@@ -1344,6 +1344,45 @@ def nominatim(cep, addr=None):
     return None
 
 
+def reverse_geo(lat, lon):
+    """GPS → rua/bairro/cidade/UF/CEP pelo Nominatim reverso (grátis)."""
+    out = {'ok': False, 'cep': '', 'addr': None, 'lat': lat, 'lon': lon,
+           'reason': 'geo_unavailable'}
+    if not _inside_brazil(lat, lon):
+        out['reason'] = 'out_of_bounds'
+        return out
+    q = {'format': 'jsonv2', 'addressdetails': '1', 'zoom': '18',
+         'accept-language': 'pt-BR', 'lat': '%.6f' % lat, 'lon': '%.6f' % lon}
+    with GEO_RATE:
+        wait = GEO_MIN_INTERVAL - (time.time() - _geo_last[0])
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            d = _geo_json('https://nominatim.openstreetmap.org/reverse?' + urlencode(q))
+        except Exception:
+            d = None
+        _geo_last[0] = time.time()
+    if not isinstance(d, dict) or d.get('error'):
+        return out
+    a = d.get('address') or {}
+    street = str(a.get('road') or a.get('pedestrian') or a.get('footway')
+                 or a.get('path') or a.get('residential')
+                 or a.get('service') or '').strip()
+    district = str(a.get('suburb') or a.get('neighbourhood')
+                   or a.get('city_district') or a.get('district')
+                   or a.get('quarter') or '').strip()
+    city = str(a.get('city') or a.get('town') or a.get('village')
+               or a.get('municipality') or '').strip()
+    iso = str(a.get('ISO3166-2-lvl4') or '').strip()
+    state = iso[3:] if iso.startswith('BR-') else str(a.get('state_code') or '').strip()
+    if not street and not city:
+        return out
+    out.update({'ok': True, 'reason': '', 'cep': norm_cep(a.get('postcode')),
+                'addr': {'street': street, 'district': district,
+                         'city': city, 'state': state}})
+    return out
+
+
 def arcgis_coords(cep, addr=None):
     """CEP → lat/lon no geocoder grátis da ArcGIS (fallback do Nominatim).
 
@@ -1438,6 +1477,36 @@ def resolve_cep(cep):
             cache.clear()
             cache.update(keep)
         _geo_store(cache)
+    return ent
+
+
+def resolve_reverse(lat, lon):
+    """GPS → {addr, cep, lat, lon, reason} com cache em memória + disco.
+
+    Chave própria (rev:<lat>,<lon> arredondados a 4 casas ≈ 11 m) para não
+    misturar com o cache de CEP. Fora do Brasil o cache nem é gravado.
+    """
+    rlat, rlon = round(lat, 4), round(lon, 4)
+    key = 'rev:%.4f,%.4f' % (rlat, rlon)
+    now = int(time.time())
+    cache = _geo_all()
+    with GEO_LOCK:
+        ent = cache.get(key)
+    if isinstance(ent, dict):
+        ttl = GEO_TTL if ent.get('ok') else GEO_FAIL_TTL
+        if now - int(ent.get('ts') or 0) < ttl:
+            return ent
+
+    ent = reverse_geo(rlat, rlon)
+    if ent.get('reason') != 'out_of_bounds':
+        ent = dict(ent, ts=now)
+        with GEO_LOCK:
+            cache[key] = ent
+            if len(cache) > 2000:
+                keep = sorted(cache.items(), key=lambda kv: kv[1].get('ts', 0))[-2000:]
+                cache.clear()
+                cache.update(keep)
+            _geo_store(cache)
     return ent
 
 
@@ -3512,6 +3581,28 @@ class Handler(BaseHTTPRequestHandler):
                 if not norm_cep(cep):
                     return self._err(400, 'CEP inválido (use 8 números)')
                 return self._json(calc_fee(data, cep))
+            if path == '/api/geo/reverse':
+                if not rate_ok('rev:%s' % self._ip(), 30):
+                    return self._err(429, 'muitas consultas de localização, aguarde um minuto')
+                try:
+                    lat = float((query.get('lat') or [''])[0])
+                    lon = float((query.get('lon') or [''])[0])
+                except (TypeError, ValueError):
+                    return self._err(400, 'localização inválida')
+                if not (math.isfinite(lat) and math.isfinite(lon)) \
+                        or abs(lat) > 90 or abs(lon) > 180:
+                    return self._err(400, 'localização inválida')
+                r = resolve_reverse(lat, lon)
+                out = {'ok': bool(r.get('ok')), 'cep': r.get('cep') or '',
+                       'addr': r.get('addr'), 'lat': r.get('lat'),
+                       'lon': r.get('lon'), 'reason': r.get('reason') or ''}
+                if not out['ok']:
+                    far = out['reason'] == 'out_of_bounds'
+                    out['error'] = ('sua localização está fora da área de entrega — digite o endereço'
+                                    if far else
+                                    'não consegui identificar sua rua agora — digite o CEP ou a rua')
+                    return self._json(out, 422 if far else 502)
+                return self._json(out)
             return self._err(404, 'rota não encontrada')
 
         m = re.match(r'^/api/admin/pdv/([\w-]+)$', path)

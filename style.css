@@ -1739,6 +1739,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .cep-status { font-size: 12px; color: var(--muted); min-height: 16px; margin-top: 6px; }
 .cep-status.err { color: #c0392b; }
 .cep-status.ok { color: #2e7d32; }
+.af-geo { margin-top: 2px; }
+.af-geo:disabled { opacity: .6; cursor: wait; }
 .af-tags { display: flex; gap: 8px; margin-top: 14px; }
 .af-tag {
   padding: 9px 14px;

@@ -1491,6 +1491,75 @@
 
   $('#afCepBtn').addEventListener('click', buscarCep);
 
+  /* GPS do celular → rua pela API; número/complemento continuam manuais */
+  function usarLocalizacao() {
+    var btn = $('#afGeoBtn');
+    if (!navigator.geolocation) {
+      setCepStatus('Seu navegador não deixa usar a localização. Digite o CEP ou a rua.', 'err');
+      return;
+    }
+    var label = '📍 Usar minha localização';
+    btn.disabled = true;
+    btn.textContent = 'Obtendo sua localização…';
+    setCepStatus('', '');
+
+    function end() {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var lat = pos.coords.latitude;
+      var lon = pos.coords.longitude;
+      btn.textContent = 'Procurando sua rua…';
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, 12000);
+      fetch('api/geo/reverse?lat=' + lat.toFixed(6) + '&lon=' + lon.toFixed(6),
+            { signal: ctrl.signal, cache: 'no-store' })
+        .then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            if (!r.ok) {
+              var e = new Error(d.error || 'Não consegui identificar sua rua');
+              e.status = r.status;
+              throw e;
+            }
+            return d;
+          });
+        })
+        .then(function (d) {
+          clearTimeout(timer);
+          var a = d.addr || {};
+          if (a.street) $('#afStreet').value = a.street;
+          if (d.cep) $('#afCep').value = d.cep.slice(0, 5) + '-' + d.cep.slice(5);
+          looked = {
+            district: a.district || looked.district,
+            city: a.city || looked.city,
+            state: a.state || looked.state
+          };
+          var loc = [looked.district, looked.city, looked.state].filter(Boolean).join(' · ');
+          $('#afCity').hidden = !loc;
+          $('#afCity').textContent = loc;
+          setCepStatus((a.street ? 'Rua encontrada' : 'Localização encontrada') +
+            ' — confira e informe o número da casa.', 'ok');
+          $('#afNum').focus();
+        })
+        .catch(function (e) {
+          clearTimeout(timer);
+          setCepStatus(e.status === 422
+            ? 'Sua localização parece fora daqui — digite o CEP ou a rua.'
+            : 'Não consegui pegar sua rua agora. Digite o CEP ou a rua.', 'err');
+        })
+        .then(end);
+    }, function (err) {
+      end();
+      setCepStatus(err && err.code === 1
+        ? 'Permissão de localização negada. Você pode digitar o CEP ou a rua.'
+        : 'Não consegui sua localização agora. Digite o CEP ou a rua.', 'err');
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  }
+
+  $('#afGeoBtn').addEventListener('click', usarLocalizacao);
+
   $$('.af-tag').forEach(function (b) {
     b.addEventListener('click', function () {
       $$('.af-tag').forEach(function (x) { x.classList.toggle('is-on', x === b); });
@@ -1511,7 +1580,9 @@
       err.hidden = false;
       err.textContent = msg;
     }
-    if (cep.length !== 8) return fail('Informe o CEP (8 números).');
+    if (cep.length !== 8 && !street) {
+      return fail('Informe o CEP — ou toque em “Usar minha localização”.');
+    }
     if (!street) return fail('Informe a rua — se a busca não preencheu, digite aqui.');
     if (!number) return fail('Informe o número da casa.');
     if (!name) return fail('Informe o nome de quem vai receber.');
@@ -1522,7 +1593,7 @@
     var a = {
       id: addrEditingId || '',
       title: tag ? tag.getAttribute('data-title') : (store.addr.title || 'Casa'),
-      name: name, cep: cep, street: street,
+      name: name, cep: cep.length === 8 ? cep : '', street: street,
       district: looked.district, city: looked.city, state: looked.state,
       number: number, complement: $('#afComp').value.trim(),
       phone: phone,
@@ -1601,9 +1672,9 @@
       toast('Escolha o dia e o horário da encomenda');
       return;
     }
-    if (!pickup && !store.addr.cep) {
+    if (!pickup && !store.addr.cep && !store.addr.street) {
       openAddressSheet(function () { renderCheckout(); openSheet($('#checkoutSheet')); });
-      toast('Informe o CEP para calcular a entrega');
+      toast('Informe o endereço de entrega');
       return;
     }
     if (!pickup && String(store.addr.phone || '').replace(/\D/g, '').length < 10) {
