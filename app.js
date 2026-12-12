@@ -29,80 +29,61 @@
 
   /* aparência de cada categoria; as criadas no painel ganham ícone padrão */
   var CAT_LOOK = {
-    bolos: { icon: '🎂', svg: ICONS.cake },
-    fatias: { icon: '🍰', svg: ICONS.slice },
-    tortas: { icon: '🥧', svg: ICONS.tart },
-    doces: { icon: '🍬', svg: ICONS.candy },
-    kits: { icon: '🎁', svg: ICONS.box },
-    bebidas: { icon: '🥤', svg: ICONS.cup }
+    bolos: { icon: 'extra:bolo-aniversario', svg: ICONS.cake },
+    fatias: { icon: 'extra:bolo-amarelo', svg: ICONS.slice },
+    tortas: { icon: 'extra:torta-frutas', svg: ICONS.tart },
+    doces: { icon: 'extra:chocolate', svg: ICONS.candy },
+    kits: { icon: 'extra:kit-presente', svg: ICONS.box },
+    bebidas: { icon: 'extra:frappe', svg: ICONS.cup }
   };
-  var CAT_EMOJI = ['🧁', '🍪', '🍫', '🍮', '🥐', '🍩', '🍨', '🥮', '🧇', '🍯'];
+  var CAT_EMOJI = ['extra:cupcake-festa', 'extra:biscoitos', 'extra:chocolate', 'extra:bolo-pistache',
+                   'extra:paes', 'extra:cupcakes', 'extra:pao-queijo', 'extra:bolo-amarelo',
+                   'extra:stroopwafel', 'extra:torta-frutas'];
 
-  /* ícones 3D das categorias (Fluent Emoji da Microsoft, MIT) — um arquivo por emoji;
-     é a mesma lista de emojis que o painel oferece, então categoria criada lá também fica 3D */
+  /* ícones 3D do dono, recebidos em 2026-12-12 (24 artes) */
   var ICON3D = {
-    '🍽️': 'icons/cats/fork_and_knife_with_plate.png',
-    '🎂': 'icons/cats/birthday_cake.png?v=icone20261212',
-    '🧁': 'icons/cats/cupcake.png',
-    '🍰': 'icons/cats/shortcake.png?v=icone20261212',
-    '🥧': 'icons/cats/pie.png?v=icone20261212',
-    '🍫': 'icons/cats/chocolate_bar.png?v=icone20261212',
-    '🍪': 'icons/cats/cookie.png',
-    '🍬': 'icons/cats/candy.png',
-    '🍮': 'icons/cats/custard.png',
-    '🍩': 'icons/cats/doughnut.png',
-    '🍨': 'icons/cats/ice_cream.png',
-    '🍯': 'icons/cats/honey_pot.png',
-    '🥮': 'icons/cats/moon_cake.png',
-    '🧇': 'icons/cats/waffle.png',
-    '🥐': 'icons/cats/croissant.png',
-    '🍓': 'icons/cats/strawberry.png',
-    '🍦': 'icons/cats/soft_ice_cream.png',
-    '🍧': 'icons/cats/shaved_ice.png',
-    '🎁': 'icons/cats/wrapped_gift.png?v=icone20261212',
-    '🥤': 'icons/cats/cup_with_straw.png?v=icone20261212',
-    '☕': 'icons/cats/hot_beverage.png',
-    '🧊': 'icons/cats/ice.png',
-    '🥳': 'icons/cats/partying_face.png?v=icone20261212',
-    '🎉': 'icons/cats/party_popper.png',
-    '⭐': 'icons/cats/star.png',
-    /* pacote novo 3D do dono (2026-12-12) */
-    '🍗': 'icons/cats/chicken_leg.png?v=icone20261212',
-    'extra:lanche': 'icons/cats/lanches-burger.png?v=icone20261212',
-    'extra:burger-classico': 'icons/cats/burger-classico.png?v=icone20261212',
-    'extra:combo-fritas': 'icons/cats/combo-fritas.png?v=icone20261212',
-    'extra:combo-doce': 'icons/cats/combo-doce.png?v=icone20261212',
-    'extra:salgado-assado': 'icons/cats/salgado-assado.png?v=icone20261212',
-    /* opções extras do painel (mesmo estilo Fluent 3D, MIT) */
-    '🍭': 'icons/cats/lollipop.png',
-    '🍥': 'icons/cats/fish_cake.png',
-    '🥞': 'icons/cats/pancakes.png',
-    '🧋': 'icons/cats/bubble_tea.png',
-    '🥟': 'icons/cats/dumpling.png?v=icone20261212',
-    '🍒': 'icons/cats/cherries.png',
-    '🍇': 'icons/cats/grapes.png',
-    '🍑': 'icons/cats/peach.png',
-    '🍈': 'icons/cats/melon.png',
-    '🥠': 'icons/cats/fortune_cookie.png',
-    '🫙': 'icons/cats/jar.png?v=icone20261212',
-    '🥖': 'icons/cats/baguette.png',
-    '🥨': 'icons/cats/pretzel.png',
-    '🥯': 'icons/cats/bagel.png',
-    '🧀': 'icons/cats/cheese.png',
-    '🍿': 'icons/cats/popcorn.png',
-    '🥜': 'icons/cats/peanuts.png',
-    '🍔': 'icons/cats/hamburger.png?v=icone20261212',
-    '🍕': 'icons/cats/pizza.png',
-    '🍟': 'icons/cats/fries.png?v=icone20261212',
-    '🌮': 'icons/cats/taco.png',
-    '🍱': 'icons/cats/bento.png?v=icone20261212',
-    '🍙': 'icons/cats/onigiri.png',
-    '🥫': 'icons/cats/canned.png?v=icone20261212',
-    '🍵': 'icons/cats/teacup.png',
-    '🧃': 'icons/cats/juicebox.png',
-    '🍉': 'icons/cats/watermelon.png',
-    '🍋': 'icons/cats/lemon.png',
-    '🍅': 'icons/cats/tomato.png'
+    /* atalhos usados pelas categorias salvas no painel */
+    '🍽️': 'icons/cats/combo-trio.webp?v=icone20261212b',
+    '🎂': 'icons/cats/bolo-aniversario.webp?v=icone20261212b',
+    '🍰': 'icons/cats/bolo-amarelo.webp?v=icone20261212b',
+    '🥧': 'icons/cats/torta-frutas.webp?v=icone20261212b',
+    '🍫': 'icons/cats/chocolate.webp?v=icone20261212b',
+    '🍬': 'icons/cats/chocolate.webp?v=icone20261212b',
+    '🎁': 'icons/cats/kit-presente.webp?v=icone20261212b',
+    '🥳': 'icons/cats/combo-trio.webp?v=icone20261212b',
+    '🥤': 'icons/cats/frappe.webp?v=icone20261212b',
+    /* pacote novo completo */
+    'extra:bolo-aniversario': 'icons/cats/bolo-aniversario.webp?v=icone20261212b',
+    'extra:bolo-amarelo': 'icons/cats/bolo-amarelo.webp?v=icone20261212b',
+    'extra:torta-frutas': 'icons/cats/torta-frutas.webp?v=icone20261212b',
+    'extra:lanche-suco': 'icons/cats/lanche-suco.webp?v=icone20261212b',
+    'extra:bolo-pistache': 'icons/cats/bolo-pistache.webp?v=icone20261212b',
+    'extra:kit-presente': 'icons/cats/kit-presente.webp?v=icone20261212b',
+    'extra:festa': 'icons/cats/festa.webp?v=icone20261212b',
+    'extra:chocolate': 'icons/cats/chocolate.webp?v=icone20261212b',
+    'extra:cupcakes': 'icons/cats/cupcakes.webp?v=icone20261212b',
+    'extra:paes': 'icons/cats/paes.webp?v=icone20261212b',
+    'extra:cupcake-festa': 'icons/cats/cupcake-festa.webp?v=icone20261212b',
+    'extra:sanduiche': 'icons/cats/sanduiche.webp?v=icone20261212b',
+    'extra:batata-frita': 'icons/cats/batata-frita.webp?v=icone20261212b',
+    'extra:sushi': 'icons/cats/sushi.webp?v=icone20261212b',
+    'extra:bolo-pistache-2': 'icons/cats/bolo-pistache-2.webp?v=icone20261212b',
+    'extra:pao-queijo': 'icons/cats/pao-queijo.webp?v=icone20261212b',
+    'extra:stroopwafel': 'icons/cats/stroopwafel.webp?v=icone20261212b',
+    'extra:hamburguer': 'icons/cats/hamburguer.webp?v=icone20261212b',
+    'extra:biscoitos': 'icons/cats/biscoitos.webp?v=icone20261212b',
+    'extra:batata-frita-2': 'icons/cats/batata-frita-2.webp?v=icone20261212b',
+    'extra:frango-frito': 'icons/cats/frango-frito.webp?v=icone20261212b',
+    'extra:avocado-toast': 'icons/cats/avocado-toast.webp?v=icone20261212b',
+    'extra:combo-trio': 'icons/cats/combo-trio.webp?v=icone20261212b',
+    'extra:frappe': 'icons/cats/frappe.webp?v=icone20261212b',
+    /* valores antigos do seletor continuam válidos */
+    '🍗': 'icons/cats/frango-frito.webp?v=icone20261212b',
+    'extra:lanche': 'icons/cats/lanche-suco.webp?v=icone20261212b',
+    'extra:burger-classico': 'icons/cats/hamburguer.webp?v=icone20261212b',
+    'extra:combo-fritas': 'icons/cats/combo-trio.webp?v=icone20261212b',
+    'extra:combo-doce': 'icons/cats/cupcakes.webp?v=icone20261212b',
+    'extra:salgado-assado': 'icons/cats/pao-queijo.webp?v=icone20261212b'
   };
 
   var CATS = [
@@ -2009,7 +1990,7 @@
     });
   }
 
-  /* a inscrição guardada no aparelho pode ser de uma chave VAPID antiga:
+  /* a inscrição guardada no aparelho pode ser de uma chave de push antiga:
      o navegador descarta esses avisos sem devolver erro ao servidor. */
   function keyMatches(sub, want) {
     try {

@@ -63,36 +63,40 @@
 
   /* ícones das categorias — todos têm PNG 3D em icons/cats (Fluent Emoji, MIT) */
   var CAT_ICON_GROUPS = [
-    { label: 'Bolos e doces', icons: ['🎂', '🧁', '🍰', '🥧', '🍫', '🍪', '🍬', '🍮', '🍩', '🍨',
-                                      '🍦', '🍧', '🍯', '🍭', '🍥', '🥠', '🥞', '🥮', '🧇', '🥐',
-                                      '🫙', '🎁'] },
-    { label: 'Salgados e lanches', icons: ['🥟', '🍔', '🍕', '🍟', '🌮', '🍱', '🍙', '🥖', '🥨',
-                                           '🥯', '🧀', '🍿', '🥜', '🥫', '🍅'] },
-    { label: 'Bebidas', icons: ['🥤', '☕', '🍵', '🧋', '🧃', '🧊'] },
-    { label: 'Frutas', icons: ['🍓', '🍒', '🍇', '🍑', '🍈', '🍉', '🍋'] },
-    { label: 'Festa', icons: ['🥳', '🎉', '⭐'] }
+    { label: 'Bolos e tortas', icons: ['extra:bolo-aniversario', 'extra:bolo-amarelo', 'extra:bolo-pistache',
+                                       'extra:bolo-pistache-2', 'extra:torta-frutas', 'extra:cupcakes',
+                                       'extra:cupcake-festa'] },
+    { label: 'Doces e pães', icons: ['extra:chocolate', 'extra:biscoitos', 'extra:pao-queijo',
+                                     'extra:paes', 'extra:stroopwafel'] },
+    { label: 'Salgados e lanches', icons: ['extra:lanche-suco', 'extra:sanduiche', 'extra:batata-frita',
+                                           'extra:batata-frita-2', 'extra:hamburguer', 'extra:frango-frito',
+                                           'extra:avocado-toast', 'extra:sushi'] },
+    { label: 'Combos e bebidas', icons: ['extra:combo-trio', 'extra:frappe'] },
+    { label: 'Festa e kits', icons: ['extra:kit-presente', 'extra:festa'] },
+    { label: 'Atalhos antigos', icons: ['🍽️', '🎂', '🍰', '🥧', '🍫', '🍬', '🎁', '🥳', '🥤'] }
   ];
 
   var CAT_ICON_NAMES = {
-    '🎂': 'Bolo de aniversário', '🧁': 'Cupcake', '🍰': 'Fatia de bolo', '🥧': 'Torta',
-    '🍫': 'Chocolate', '🍪': 'Biscoito', '🍬': 'Doce', '🍮': 'Pudim', '🍩': 'Rosquinha',
-    '🍨': 'Sorvete', '🍦': 'Casquinha', '🍧': 'Raspadinha', '🍯': 'Mel', '🍭': 'Pirulito',
-    '🍥': 'Bolacha doce', '🥠': 'Biscoito da sorte', '🥞': 'Panquecas', '🥮': 'Bolinho chinês',
-    '🧇': 'Waffle', '🥐': 'Croissant', '🫙': 'Pote / bolo no pote', '🎁': 'Presente / kit',
-    '🥟': 'Salgado', '🍔': 'Hambúrguer', '🍕': 'Pizza', '🍟': 'Batata frita', '🌮': 'Taco',
-    '🍱': 'Marmita', '🍙': 'Onigiri', '🥖': 'Pão francês', '🥨': 'Pretzel',
-    '🥯': 'Rosca', '🧀': 'Queijo', '🍿': 'Pipoca', '🥜': 'Amendoim', '🥫': 'Conserva',
-    '🍅': 'Tomate', '🥤': 'Bebida', '☕': 'Café', '🍵': 'Chá', '🧋': 'Chá com pérolas',
-    '🧃': 'Suco', '🧊': 'Gelo', '🍓': 'Morango', '🍒': 'Cereja', '🍇': 'Uva',
-    '🍑': 'Pêssego', '🍈': 'Melão', '🍉': 'Melancia', '🍋': 'Limão',
-    '🥳': 'Festa', '🎉': 'Parabéns', '⭐': 'Destaque'
+    '🍽️': 'Tudo', '🎂': 'Bolo de aniversário', '🍰': 'Fatia de bolo', '🥧': 'Torta',
+    '🍫': 'Chocolate', '🍬': 'Doce', '🎁': 'Presente / kit', '🥳': 'Festa', '🥤': 'Bebida',
+    'extra:bolo-aniversario': 'Bolo de aniversário', 'extra:bolo-amarelo': 'Bolo amarelo',
+    'extra:bolo-pistache': 'Bolo de pistache', 'extra:bolo-pistache-2': 'Bolo de pistache II',
+    'extra:torta-frutas': 'Torta de frutas', 'extra:cupcakes': 'Cupcakes',
+    'extra:cupcake-festa': 'Cupcake de festa', 'extra:chocolate': 'Chocolate',
+    'extra:biscoitos': 'Biscoitos', 'extra:pao-queijo': 'Pão de queijo', 'extra:paes': 'Pães',
+    'extra:stroopwafel': 'Stroopwafel', 'extra:lanche-suco': 'Lanche com suco',
+    'extra:sanduiche': 'Sanduíche', 'extra:batata-frita': 'Batata frita',
+    'extra:batata-frita-2': 'Batata frita II', 'extra:hamburguer': 'Hambúrguer',
+    'extra:frango-frito': 'Frango frito', 'extra:avocado-toast': 'Torrada com abacate',
+    'extra:sushi': 'Sushi', 'extra:combo-trio': 'Combo trio', 'extra:frappe': 'Frappé',
+    'extra:kit-presente': 'Kit presente', 'extra:festa': 'Festa'
   };
 
   function catIconOptions(sel) {
     return '<option value="">Ícone</option>' + CAT_ICON_GROUPS.map(function (g) {
       return '<optgroup label="' + g.label + '">' + g.icons.map(function (e) {
         return '<option value="' + e + '"' + (e === sel ? ' selected' : '') + '>' +
-          e + ' ' + (CAT_ICON_NAMES[e] || '') + '</option>';
+          (e.indexOf('extra:') === 0 ? '' : e + ' ') + (CAT_ICON_NAMES[e] || e) + '</option>';
       }).join('') + '</optgroup>';
     }).join('');
   }
@@ -733,11 +737,6 @@
         ? location.origin + '/motoboy/?o=' + encodeURIComponent(o.num) + '&t=' + encodeURIComponent(o.mtoken)
         : '';
       var labels = o.mode === 'pickup' ? STATUS_PICKUP : STATUS;
-      var btns = isPdv ? '' : labels.map(function (label, i) {
-        var n = i + 1;
-        var cls = n === st ? 'on' : (n === st + 1 ? 'next' : '');
-        return '<button type="button" class="' + cls + '" data-status="' + n + '">' + label + '</button>';
-      }).join('');
       var disc = Number(o.discount) || 0;
       var who = String(o.name || '').trim();
 
@@ -778,39 +777,49 @@
           (isPdv ? ' <span class="pdv-tag">Balcão</span>' : '') +
           (o.scheduled ? ' <span class="sched-tag">📅 ' + esc(fmtSched(o.scheduled)) + '</span>' : '') +
           (o.mode === 'pickup' ? ' <span class="pickup-tag">🏪 Retirada</span>' : '') + '</div>' +
+        '<div class="order-head-right">' +
+        '<span class="status-pill st' + st + '">' + esc(labels[st - 1]) + '</span>' +
         '<span class="order-total">' + money(o.total) + '</span>' +
+        '</div>' +
         '</div>' +
         '<ul class="order-items">' + items + '</ul>' +
         (disc > 0 ? '<div class="order-disc">Desconto −' + money(disc) + '</div>' : '') +
         '<div class="order-meta">' +
         (isPdv ? '<span>🏪 Venda no balcão</span>'
-               : '<span>' + (o.mode === 'pickup' ? '🏪 Retirada · ' : '📍 ') + esc(o.addr || '—') + '</span>') +
-        (tel ? '<span>📞 ' + esc(tel) + '</span>' : '') +
+               : (o.mode === 'pickup' ? '' : '<span>📍 ' + esc(o.addr || '—') + '</span>')) +
+        (tel ? '<a href="tel:+' + tel + '">📞 ' + esc(tel) + '</a>' : '') +
         '<span>💳 ' + esc(PAY[o.pay] || o.pay || '—') + '</span>' +
         (o.pay === 'cash' && Number(o.cashReceived) > 0
           ? '<span>💵 Troco p/ ' + money(o.cashReceived) + '</span>' : '') +
-        (o.paid ? '<span class="paid-tag">Pix pago ✅</span>'
+        (o.paid ? '<span class="paid-tag">pago ✅</span>'
                 : (o.pix ? '<span class="pix-tag">Pix pendente</span>' : '')) +
         '</div>' +
-        (waHref ? '<a class="wa-link" href="' + waHref + '" target="_blank" rel="noopener">💬 Avisar no WhatsApp</a>' : '') +
-        (mbHref ? '<div class="mb-line">' +
-          '<a class="mb-link" href="' + esc(mbHref) + '" target="_blank" rel="noopener">🛵 Link do motoboy</a>' +
-          '<button type="button" class="mb-copy" data-copy="' + esc(mbHref) + '">Copiar link</button>' +
-          '</div>' : '') +
+        '<div class="order-acts">' +
+        (!isPdv && st < 4
+          ? '<button type="button" class="order-next" data-status="' + (st + 1) + '">→ ' + esc(labels[st]) + '</button>'
+          : (isPdv && st === 4 ? '<span class="pdv-done">✓ Venda concluída</span>'
+             : (!isPdv ? '<span class="order-done">✓ ' + esc(labels[3]) + '</span>' : ''))) +
+        (waHref ? '<a class="order-ic" href="' + waHref + '" target="_blank" rel="noopener" title="Avisar no WhatsApp" aria-label="Avisar no WhatsApp">💬</a>' : '') +
+        (mbHref ? '<a class="order-ic" href="' + esc(mbHref) + '" target="_blank" rel="noopener" title="Link do motoboy" aria-label="Link do motoboy">🛵</a>' : '') +
+        (isPdv && !o.paid
+          ? '<button type="button" class="order-pix-qr" data-pdvpix="' + esc(o.num) + '">Mostrar QR do Pix</button>'
+          : '') +
+        '<button type="button" class="order-more" data-omenu aria-expanded="false" aria-label="Mais ações" title="Mais ações">⋯</button>' +
+        '</div>' +
+        '<div class="order-menu" hidden>' +
+        (!isPdv && !o.paid && st < 4 && o.pay !== 'pix'
+          ? '<button type="button" class="order-paid" data-opaid="' + esc(o.num) + '">💵 Cliente pagou</button>'
+          : '') +
+        (mbHref ? '<button type="button" class="mb-copy" data-copy="' + esc(mbHref) + '">🔗 Copiar link do motoboy</button>' : '') +
+        '<button type="button" class="order-rcp" data-rcp="' + esc(o.num) + '">🧾 Recibo</button>' +
+        (st > 1 && !isPdv
+          ? '<button type="button" class="order-back" data-status="' + (st - 1) + '">↩ Voltar para ' + esc(labels[st - 2]) + '</button>'
+          : '') +
+        ((isPdv || st < 4)
+          ? '<button type="button" class="order-cancel" data-ocancel="' + esc(o.num) + '">✕ Cancelar pedido</button>'
+          : '') +
+        '<button type="button" class="order-del" data-odel aria-label="Apagar pedido">🗑 Apagar pedido</button>' +
         courierBox +
-        '<div class="status-btns">' + btns +
-          (isPdv && st === 4 ? '<span class="pdv-done">✓ Venda concluída</span>' : '') +
-          (isPdv && !o.paid
-            ? '<button type="button" class="order-pix-qr" data-pdvpix="' + esc(o.num) + '">Mostrar QR do Pix</button>'
-            : '') +
-          (!isPdv && !o.paid && st < 4 && o.pay !== 'pix'
-            ? '<button type="button" class="order-paid" data-opaid="' + esc(o.num) + '">💵 Cliente pagou</button>'
-            : '') +
-          ((isPdv || st < 4)
-            ? '<button type="button" class="order-cancel" data-ocancel="' + esc(o.num) + '">✕ Cancelar</button>'
-            : '') +
-          '<button type="button" class="order-rcp" data-rcp="' + esc(o.num) + '">🧾 Recibo</button>' +
-          '<button type="button" class="order-del" data-odel aria-label="Apagar pedido">🗑 Apagar</button>' +
         '</div>' +
         '</article>';
     }).join('');
@@ -3570,6 +3579,19 @@
   }
 
   $('#ordersList').addEventListener('click', function (e) {
+    var moreBtn = e.target.closest('[data-omenu]');
+    if (moreBtn) {
+      var ocard = moreBtn.closest('.order');
+      var omenu = ocard ? ocard.querySelector('.order-menu') : null;
+      if (!omenu) return;
+      var wasOpen = !omenu.hidden;
+      closeOrderMenus();
+      if (!wasOpen) {
+        omenu.hidden = false;
+        moreBtn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
     var qrBtn = e.target.closest('[data-pdvpix]');
     if (qrBtn) {
       var qnum = qrBtn.dataset.pdvpix;
@@ -3687,6 +3709,19 @@
     var num = card.dataset.num;
     var status = parseInt(btn.dataset.status, 10);
     setOrderStatus(num, status);
+  });
+
+  /* menu ⋯ do card: fecha ao escolher uma ação ou ao tocar fora */
+  function closeOrderMenus() {
+    $$('#ordersList .order-menu').forEach(function (m) { m.hidden = true; });
+    $$('#ordersList [data-omenu]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) { closeOrderMenus(); return; }
+    if (t.closest('[data-omenu]') || t.closest('.order-menu select')) return;
+    if (t.closest('.order-menu')) { setTimeout(closeOrderMenus, 0); return; }
+    closeOrderMenus();
   });
 
   $('#pixPendingList').addEventListener('click', function (e) {
