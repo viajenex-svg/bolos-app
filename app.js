@@ -434,21 +434,40 @@
       '</article>';
   }
 
+  /* card do cardápio (mesmo visual do Brasa & Pão): foto em cima,
+     selo da tag, nome, descrição, preço e botão + redondo */
+
+  var MTAG_CLASS = {
+    'Mais pedido': 'is-hot',
+    'Da casa': 'is-new',
+    'Especial': 'is-fav',
+    'Festa': 'is-new',
+    'Quentinho': 'is-hot'
+  };
+
+  function menuBadge(p, out) {
+    if (out) return '<span class="m-badge is-out">Esgotado</span>';
+    if (!p.tag) return '';
+    var cls = MTAG_CLASS[p.tag] || (p.tag.charAt(0) === '-' ? 'is-off' : '');
+    return '<span class="m-badge' + (cls ? ' ' + cls : '') + '">' + esc(p.tag) + '</span>';
+  }
+
   function gridHTML(p) {
     var out = soldOut(p);
-    var tag = out ? '<span class="sold-tag">Esgotado</span>' : '';
-    var stars = '';
-    var rate = Math.round(Number(p.rating || 0));
-    for (var i = 1; i <= 5; i++) stars += '<i' + (i > rate ? ' class="off"' : '') + '>★</i>';
-    return '<article class="gcard' + (out ? ' sold-out' : '') + '" data-pid="' + p.id + '">' +
-      '<div class="gcard-img"><img src="' + p.img + '" alt="' + esc(p.name) + '" loading="lazy">' + tag + '</div>' +
-      '<div class="gcard-body">' +
+    return '<article class="m-card' + (out ? ' sold-out' : '') + '" data-pid="' + p.id + '">' +
+      '<div class="m-card-img">' +
+        '<img src="' + p.img + '" alt="' + esc(p.name) + '" loading="lazy">' +
+        menuBadge(p, out) +
+      '</div>' +
+      '<div class="m-card-body">' +
         '<h4>' + esc(p.name) + '</h4>' +
-        '<div class="gcard-stars">' + stars + '</div>' +
-        '<div class="gcard-foot"><b>' + brl(p.price) + '</b>' +
-        '<button class="g-add" type="button" data-add="' + p.id + '" aria-label="Adicionar ' + esc(p.name) + '">' +
-        (out ? 'Esgotado' : 'Adicionar') + '</button></div>' +
-      '</div></article>';
+        '<p>' + esc(p.desc) + '</p>' +
+        '<div class="m-card-foot">' +
+          '<b>' + brl(p.price) + '</b>' +
+          '<button class="m-add" type="button" data-add="' + p.id + '" aria-label="Adicionar ' + esc(p.name) + '">+</button>' +
+        '</div>' +
+      '</div>' +
+    '</article>';
   }
 
   function listFor(cat) {
@@ -2738,7 +2757,7 @@
   function renderMenu() {
     var list = listFor(activeCat);
     $('#menuList').innerHTML = list.length
-      ? list.map(function (p) { return cardHTML(p, false); }).join('')
+      ? list.map(gridHTML).join('')
       : '<div class="search-empty">Nada por aqui nessa categoria.</div>';
   }
 
