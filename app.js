@@ -60,6 +60,7 @@
     'extra:bolo-pistache': 'icons/cats/bolo-pistache.webp?v=icone20261212b',
     'extra:kit-presente': 'icons/cats/kit-presente.webp?v=icone20261212b',
     'extra:festa': 'icons/cats/festa.webp?v=icone20261212b',
+    'extra:kit-festa': 'icons/cats/kit-festa.webp?v=icone20261212b',
     'extra:chocolate': 'icons/cats/chocolate.webp?v=icone20261212b',
     'extra:cupcakes': 'icons/cats/cupcakes.webp?v=icone20261212b',
     'extra:paes': 'icons/cats/paes.webp?v=icone20261212b',

@@ -72,7 +72,7 @@
                                            'extra:batata-frita-2', 'extra:hamburguer', 'extra:frango-frito',
                                            'extra:avocado-toast', 'extra:sushi'] },
     { label: 'Combos e bebidas', icons: ['extra:combo-trio', 'extra:frappe'] },
-    { label: 'Festa e kits', icons: ['extra:kit-presente', 'extra:festa'] },
+    { label: 'Festa e kits', icons: ['extra:kit-presente', 'extra:kit-festa', 'extra:festa'] },
     { label: 'Atalhos antigos', icons: ['🍽️', '🎂', '🍰', '🥧', '🍫', '🍬', '🎁', '🥳', '🥤'] }
   ];
 
@@ -89,7 +89,7 @@
     'extra:batata-frita-2': 'Batata frita II', 'extra:hamburguer': 'Hambúrguer',
     'extra:frango-frito': 'Frango frito', 'extra:avocado-toast': 'Torrada com abacate',
     'extra:sushi': 'Sushi', 'extra:combo-trio': 'Combo trio', 'extra:frappe': 'Frappé',
-    'extra:kit-presente': 'Kit presente', 'extra:festa': 'Festa'
+    'extra:kit-presente': 'Kit presente', 'extra:kit-festa': 'Kit festa', 'extra:festa': 'Festa'
   };
 
   /* imagem de cada valor: extra:* usa o próprio nome do arquivo; atalhos em emoji
