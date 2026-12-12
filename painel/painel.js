@@ -92,13 +92,22 @@
     'extra:kit-presente': 'Kit presente', 'extra:festa': 'Festa'
   };
 
-  function catIconOptions(sel) {
-    return '<option value="">Ícone</option>' + CAT_ICON_GROUPS.map(function (g) {
-      return '<optgroup label="' + g.label + '">' + g.icons.map(function (e) {
-        return '<option value="' + e + '"' + (e === sel ? ' selected' : '') + '>' +
-          (e.indexOf('extra:') === 0 ? '' : e + ' ') + (CAT_ICON_NAMES[e] || e) + '</option>';
-      }).join('') + '</optgroup>';
-    }).join('');
+  /* imagem de cada valor: extra:* usa o próprio nome do arquivo; atalhos em emoji
+     viram a mesma imagem que o app mostra */
+  var CAT_ICON_EMOJI_FILE = {
+    '🍽️': 'combo-trio', '🎂': 'bolo-aniversario', '🍰': 'bolo-amarelo', '🥧': 'torta-frutas',
+    '🍫': 'chocolate', '🍬': 'chocolate', '🎁': 'kit-presente', '🥳': 'combo-trio', '🥤': 'frappe'
+  };
+
+  function catIconUrl(v) {
+    var name = v && v.indexOf('extra:') === 0 ? v.slice(6) : CAT_ICON_EMOJI_FILE[v];
+    return name ? '/icons/cats/' + name + '.webp?v=icone20261212b' : '';
+  }
+
+  function catIconBtnInner(v) {
+    var url = catIconUrl(v);
+    if (url) return '<img src="' + url + '" alt="">';
+    return v ? '<span class="cat-ico-emoji">' + esc(v) + '</span>' : '<span class="cat-ico-empty">＋</span>';
   }
 
   function rowsCats() {
@@ -1804,12 +1813,15 @@
   function renderCats(list) {
     var box = $('#catList');
     if (!box) return;
+    if (iconPickRow) closeIconPicker();
     var items = Array.isArray(list) ? list : catList();
     box.innerHTML = items.map(function (c) {
       return '<div class="coupon-row cat-row" data-id="' + esc(c.id || '') + '">' +
         '<input class="code cat-name" type="text" maxlength="30" value="' + esc(c.label || '') + '" placeholder="Ex.: Salgados" aria-label="Nome da categoria">' +
         '<input class="pct cat-short" type="text" maxlength="12" value="' + esc(c.short || '') + '" placeholder="Abrev." aria-label="Abreviação para os botões">' +
-        '<select class="cat-emoji" aria-label="Ícone da categoria">' + catIconOptions(c.icon || '') + '</select>' +
+        '<input class="cat-emoji" type="hidden" value="' + esc(c.icon || '') + '">' +
+        '<button type="button" class="cat-ico-btn" data-pick aria-label="Escolher ícone da categoria" title="' +
+          esc(CAT_ICON_NAMES[c.icon] || 'Escolher ícone') + '">' + catIconBtnInner(c.icon || '') + '</button>' +
         '<button type="button" class="del" data-del aria-label="Excluir categoria">✕</button>' +
         '</div>';
     }).join('') || '<p class="fee-hint" style="margin:0">Nenhuma categoria — o app mostra só a lista completa.</p>';
@@ -1828,8 +1840,63 @@
   });
 
   $('#catList').addEventListener('input', function () { catsDirty = true; });
-  $('#catList').addEventListener('change', function (e) {
-    if (e.target.classList.contains('cat-emoji')) catsDirty = true;
+
+  /* seletor de ícone com as fotos (modal em grade) */
+  var iconPickRow = null;
+
+  function openIconPicker(row) {
+    var cur = ($('.cat-emoji', row) || {}).value || '';
+    $('#catIconGrid').innerHTML = CAT_ICON_GROUPS.map(function (g) {
+      return '<div class="icon-group"><p class="icon-group-t">' + esc(g.label) + '</p><div class="icon-tiles">' +
+        g.icons.map(function (e) {
+          var url = catIconUrl(e);
+          var inner = url
+            ? '<img src="' + url + '" alt="" loading="lazy">'
+            : '<span class="emoji">' + e + '</span>';
+          return '<button type="button" class="icon-tile' + (e === cur ? ' is-on' : '') +
+            '" data-icon="' + esc(e) + '">' + inner +
+            '<span class="icon-name">' + esc(CAT_ICON_NAMES[e] || e) + '</span></button>';
+        }).join('') + '</div></div>';
+    }).join('');
+    iconPickRow = row;
+    $('#catIconModal').hidden = false;
+    var on = $('.icon-tile.is-on', $('#catIconGrid'));
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+
+  function closeIconPicker() {
+    var m = $('#catIconModal');
+    if (m) m.hidden = true;
+    iconPickRow = null;
+  }
+
+  function applyCatIcon(val) {
+    if (!iconPickRow) return;
+    var hidden = $('.cat-emoji', iconPickRow);
+    var btn = $('[data-pick]', iconPickRow);
+    if (hidden) hidden.value = val;
+    if (btn) {
+      btn.innerHTML = catIconBtnInner(val);
+      btn.title = CAT_ICON_NAMES[val] || 'Escolher ícone';
+    }
+    catsDirty = true;
+    closeIconPicker();
+  }
+
+  $('#catList').addEventListener('click', function (e) {
+    var pick = e.target.closest('[data-pick]');
+    if (pick) openIconPicker(pick.closest('.cat-row'));
+  });
+
+  $('#catIconGrid').addEventListener('click', function (e) {
+    var tile = e.target.closest('[data-icon]');
+    if (tile) applyCatIcon(tile.getAttribute('data-icon'));
+  });
+  $('#catIconNone').addEventListener('click', function () { applyCatIcon(''); });
+  $('#catIconX').addEventListener('click', closeIconPicker);
+  $('#catIconDone').addEventListener('click', closeIconPicker);
+  $('#catIconModal').addEventListener('click', function (e) {
+    if (e.target === $('#catIconModal')) closeIconPicker();
   });
 
   $('#catList').addEventListener('click', function (e) {

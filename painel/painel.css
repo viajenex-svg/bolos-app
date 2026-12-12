@@ -963,16 +963,70 @@ body.menu-lock { overflow: hidden; }
 .coupon-row input.pct { flex: 1; }
 .cat-row input.code { text-transform: none; letter-spacing: 0; }
 .cat-row input.cat-short { flex: .8; }
-.cat-row select.cat-emoji {
-  flex: 0 0 76px;
-  padding: 10px 6px;
+.cat-ico-btn {
+  flex: none;
+  width: 42px;
+  height: 42px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--input-bg);
-  font-size: 17px;
-  text-align: center;
-  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+  color: var(--muted);
 }
+.cat-ico-btn img { width: 100%; height: 100%; object-fit: cover; }
+.cat-ico-emoji { font-size: 21px; line-height: 1; }
+.cat-ico-empty { font-size: 19px; line-height: 1; color: var(--muted); }
+
+/* seletor de ícone (modal com as fotos) */
+.cat-icon-card { max-width: 620px; }
+.icon-group { margin: 0 0 16px; }
+.icon-group-t {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.icon-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+  gap: 8px;
+}
+.icon-tile {
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  border-radius: 13px;
+  padding: 7px 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.icon-tile img {
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 11px;
+}
+.icon-tile .emoji { font-size: 34px; height: 58px; line-height: 58px; }
+.icon-tile .icon-name {
+  font-size: 10.5px;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--muted);
+}
+.icon-tile.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px rgba(232, 98, 44, .18);
+}
+.icon-tile.is-on .icon-name { color: var(--accent-d); font-weight: 700; }
 .coupon-row .unit { font-size: 13px; color: var(--muted); }
 .coupon-row .del {
   border: 1px solid var(--line);
